@@ -37,6 +37,7 @@
 // ---------------------------------------------------------------- Pozadinsko svetlo
 #define BACKLIGHT_FULL        255   // 0..255
 #define BACKLIGHT_DIM         25    // jačina kad je ekran "u mirovanju"
+#define BACKLIGHT_FADE_MS     400   // paljenje je postepeno, da napajanje ne dobije udar struje
 #define SCREEN_DIM_AFTER_MS   (15UL * 1000)       // zatamni posle 15 s bez dodira (upozorenje)
 #define SCREEN_OFF_AFTER_MS   (20UL * 1000)       // ugasi posle 20 s (0 = nikad); dodir ga pali
 // Dok su otvorena podešavanja (kucanje ključeva, QR za eWeLink) rok je duži
@@ -70,6 +71,13 @@
 //   ostalo:    szjqr fingerbot, sfkzq ventil za vodu
 // Termostati (wk) i klima uređaji namerno nisu tu (samo temperatura), da se grejanje ne ugasi slučajno.
 #define TUYA_CATEGORIES "dj,dd,xdd,fwd,dc,tgq,tgkg,gyd,sxd,fsd,kg,tdq,dlq,cjkg,ckqdkg,cz,pc,wkcz,szjqr,sfkzq"
+
+// ---------------------------------------------------------------- Kamere
+#define CAMERA_CLOSE_AFTER_MS    (2UL * 60 * 1000)  // prikaz kamere se sam zatvara posle 2 min bez dodira
+#define CAMERA_SNAPSHOT_MIN_MS   300                // najmanji razmak slika kad kamera nema video
+#define CAMERA_HD_MIN_W          640                // snimak uži od ovoga nije HD: probaj video sa pomoćnog toka
+#define CAMERA_LOGIN_PAUSE_MS    (10UL * 60 * 1000)  // posle odbijene lozinke: najmanji razmak do novog pokušaja
+#define CAMERA_RETRY_MS          3000               // ponovni pokušaj posle prekida veze
 
 // ---------------------------------------------------------------- Vreme
 #define NTP_SERVER_1   "pool.ntp.org"

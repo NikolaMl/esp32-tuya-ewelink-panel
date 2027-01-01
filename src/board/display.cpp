@@ -13,6 +13,7 @@ namespace display {
 static esp_lcd_panel_handle_t s_panel = nullptr;
 static SemaphoreHandle_t s_vsync = nullptr;
 static lv_display_t* s_disp = nullptr;
+static const uint8_t* s_shown = nullptr;
 
 static bool IRAM_ATTR onVsync(esp_lcd_panel_handle_t, const esp_lcd_rgb_panel_event_data_t*, void*) {
   BaseType_t woken = pdFALSE;
@@ -51,6 +52,7 @@ static void flushCb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
                     (unsigned long)s_refrAreas, s_refrList);
     xSemaphoreTake(s_vsync, 0);
     esp_lcd_panel_draw_bitmap(s_panel, 0, 0, LCD_H_RES, LCD_V_RES, px);
+    s_shown = px;
     xSemaphoreTake(s_vsync, pdMS_TO_TICKS(100));
   }
   lv_display_flush_ready(disp);
@@ -58,12 +60,19 @@ static void flushCb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
 
 void setRefreshLog(bool on) { s_refrLog = on; }
 bool refreshLog() { return s_refrLog; }
+const uint8_t* shown() { return s_shown; }
 
 static uint32_t tickCb() { return millis(); }
 
 static void logCb(lv_log_level_t, const char* buf) { Serial.print(buf); }
 
-void setBacklight(uint8_t level) { ledcWrite(PIN_LCD_BL, level); }
+// Postepeno (hardverski fade, ne čeka se): kad se iz mraka odjednom upali puno svetlo, udar struje na
+// slabijem USB napajanju obori napon, pa se ploča restartuje ili zaglavi sa prugama na ekranu.
+void setBacklight(uint8_t level) {
+  const uint32_t from = ledcRead(PIN_LCD_BL);
+  if (from == level) return;
+  ledcFade(PIN_LCD_BL, from, level, level > from ? BACKLIGHT_FADE_MS : BACKLIGHT_FADE_MS / 2);
+}
 
 lv_display_t* lv() { return s_disp; }
 
@@ -71,7 +80,7 @@ bool setPclk(uint32_t hz) { return s_panel && esp_lcd_rgb_panel_set_pclk(s_panel
 
 bool begin() {
   ledcAttach(PIN_LCD_BL, 5000, 8);
-  setBacklight(0);  // ugašeno dok se ne iscrta prvi kadar
+  ledcWrite(PIN_LCD_BL, 0);  // ugašeno dok se ne iscrta prvi kadar
 
   esp_lcd_rgb_panel_config_t cfg;
   memset(&cfg, 0, sizeof(cfg));
@@ -137,6 +146,7 @@ bool begin() {
 
 void shutdown() {
   setBacklight(0);
+  delay(BACKLIGHT_FADE_MS / 2);
   // RGB panel stalno čita framebuffer iz PSRAM-a (bounce buffer prekid). Ako to radi dok
   // esp_restart() gasi keš, restart se zaglavi i okine watchdog — zato ga prvo zaustavi.
   if (s_panel) {

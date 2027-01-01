@@ -1,7 +1,8 @@
 # ESP32 Tuya & eWeLink Panel
 
 A 5" ESP32-S3 touch panel for the wall that controls **Tuya / Smart Life** and **eWeLink / Sonoff**
-devices straight from their clouds. You don't need Home Assistant, a hub or any other server.
+devices straight from their clouds, and shows live pictures from **Dahua** cameras on your home network.
+You don't need Home Assistant, a hub or any other server.
 
 ![The panel: a 5" ESP32-S3 touch board showing the home screen](docs/images/panel-device.png)
 
@@ -25,7 +26,7 @@ else is set up from your phone: scan a QR code on the panel and a small web app 
   - Devices are placed by drag & drop from the phone.
   - A light can be a round button or an *invisible* touch area over the lamp in the photo, which
     glows when the light is on.
-- **Device list** with tiles grouped as Alarm, Scenes, Temperature, Lights, Switches, Sockets, Blinds,
+- **Device list** with tiles grouped as Alarm, Scenes, Cameras, Temperature, Lights, Switches, Sockets, Blinds,
   Climate, Security and Other. It also has a **Lights off** button.
 - **Device types**:
   - switches and lights (multi-channel included)
@@ -39,8 +40,10 @@ else is set up from your phone: scan a QR code on the panel and a small web app 
   acknowledge it.
 - **Scenes**: one button sets many devices, e.g. "Leaving" turns off the lights, closes the blinds
   and arms the alarm.
-- **Phone web app** (QR code + PIN): layout editor, photo upload and cropping, scenes, enabling or
-  disabling devices, screen timeouts, cloud accounts and Wi-Fi.
+- **Dahua cameras**: all cameras on one page, or one full screen in HD, straight from your network
+  (see [Cameras](#cameras)).
+- **Phone web app** (QR code + PIN): layout editor, photo upload and cropping, scenes, cameras,
+  enabling or disabling devices, screen timeouts, cloud accounts and Wi-Fi.
 - **English or Serbian**: the panel and the web app share one interface language, switchable on the
   panel or from the phone.
 - **Saves API calls**: the panel refreshes every 10 s while someone uses it and every 5 min while
@@ -58,12 +61,13 @@ else is set up from your phone: scan a QR code on the panel and a small web app 
 | ![Device list](docs/images/panel-list.png)<br>Device list grouped by type | ![Thermostat](docs/images/panel-thermostat.png)<br>Thermostat pop-up |
 | ![Blind](docs/images/panel-cover.png)<br>Blind / cover pop-up | ![Smoke alert](docs/images/panel-smoke.png)<br>Smoke alarm warning |
 | ![Settings](docs/images/panel-settings.png)<br>**Settings → Devices**: enable or disable devices | ![Alarm](docs/images/panel-alarm.png)<br>Alarm hub screen with the PIN keypad |
+| ![Cameras](docs/images/panel-cameras.png)<br>All cameras on one page (demo pictures) | ![Camera](docs/images/panel-camera.png)<br>Camera, full screen (demo picture) |
 
 ### Phone web app
 
-| Layout | Scenes | Devices | Accounts |
-|---|---|---|---|
-| ![Layout](docs/images/web-layout.png) | ![Scenes](docs/images/web-scenes.png) | ![Devices](docs/images/web-devices.png) | ![Accounts](docs/images/web-accounts.png) |
+| Layout | Scenes | Cameras | Devices | Accounts |
+|---|---|---|---|---|
+| ![Layout](docs/images/web-layout.png) | ![Scenes](docs/images/web-scenes.png) | ![Cameras](docs/images/web-cameras.png) | ![Devices](docs/images/web-devices.png) | ![Accounts](docs/images/web-accounts.png) |
 
 *All screenshots show demo data (console command `show`) on the built-in drawn house, not a real home.*
 
@@ -200,6 +204,37 @@ Limits: 16 scenes with up to 32 actions each.
 | Alarm hub | arm away, arm home, disarm (PIN on the panel) |
 | Thermostat | off, on, on at X° |
 
+### Cameras
+
+The panel shows a live picture from Dahua cameras and recorders (NVR/XVR). It reads them directly over
+your home network with the camera's own user name and password; the DMSS app and its cloud are not used.
+Add cameras in the web app (**Cameras** tab, up to 8); see
+[docs/SETUP.md](docs/SETUP.md#10-dahua-cameras).
+
+- **All cameras at once**: swipe right on the first home screen page (or tap the left arrow). The cameras
+  page is always to the left of it; your photo pages are to the right. Tap a camera to open it full screen.
+- You can also open a camera from the **Cameras** section of the list, or from its marker on the photo (a
+  button or an invisible area).
+- Full screen: tap the picture to show or hide the top bar. Swipe, or use the arrows, for the next camera.
+- The cameras close by themselves 2 minutes after the last touch.
+
+The panel picks the sharpest picture it can get. What that is depends on the device:
+
+| | Picture | Speed |
+|---|---|---|
+| Recorder (XVR/NVR), Sub Stream 1 = H.264 **Baseline** | video, 704×576 | about 2 per second |
+| Recorder, Sub Stream 1 = H.265 or H.264 Main/High | snapshots, often only 352×288 | about 3 per second |
+| Camera with large snapshots, **HD** (default) | snapshots of the main stream, full resolution | 1 every 2 seconds* |
+| Camera with large snapshots, **SD**, Sub Stream 1 = MJPEG | video, e.g. 704×576 | 3–4 per second* |
+
+\* measured with a simulated camera
+
+The **HD/SD** button is in the top bar; it is hidden when both would show the same picture. The ESP32-S3
+can't decode H.265, so the full 1080p stream of most recorders is not available. For the setting on the
+recorder see [docs/SETUP.md](docs/SETUP.md#sharper-picture-from-a-recorder).
+
+There is no sound, recording or playback.
+
 ### Screen timeouts
 
 The screen dims after 15 s and turns off after 20 s. You can change both in the web app
@@ -231,6 +266,7 @@ QR code with a phone on the **same Wi-Fi**. The QR code already contains the PIN
 |---|---|
 | **Layout** | Home screen pages and what is on them. See below. |
 | **Scenes** | Create, rename and delete scenes, pick a state for each device, and run a scene (**▶ Run**) to test it. Scenes are stored on the panel in `/scenes.json`. |
+| **Cameras** | Dahua cameras: name, IP address, channel, HTTP port, user name and password. **▶ Show** opens the camera on the panel and tells you whether it works. |
 | **Devices** | All devices by group, each with an on/off toggle and a source icon (see below). |
 | **Screen** | Seconds until the screen dims or turns off. |
 | **Accounts** | Interface language (see [Language](#language)); Tuya data center, Access ID/Secret; eWeLink App ID/Secret and **Link account**; Wi-Fi. |
@@ -341,6 +377,9 @@ The refresh intervals are in [include/config.h](include/config.h) (`POLL_ACTIVE_
 | eWeLink "monthly API call limit reached" | The 50,000 calls/month quota is used up. |
 | A device is missing | Check the serial log for `[tuya] nije podrzan: <name> (kategorija X) DP: …`: that category isn't supported yet (see [docs/DEVICES.md](docs/DEVICES.md#adding-support-for-a-new-device)). Also check that it isn't disabled under **Devices**. |
 | Web app: "Wrong PIN" | The panel rebooted and the PIN changed. Scan the QR code again. |
+| Camera: "Wrong camera user name or password" | Use the account of the camera or recorder itself, not the DMSS account. The panel tries a wrong password only once, because Dahua locks the account after several attempts; open the camera again to retry. |
+| Camera: "doesn't respond on the network" | Wrong IP address, or the camera is on a network the panel can't reach (e.g. plugged into the recorder's PoE ports: use the recorder's IP and the channel number). |
+| Camera: "requires HTTPS" | Turn on plain HTTP in the camera's web page. |
 | Picture flickers / dashes | See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#display-pipeline-and-flicker); the `rf` console command logs every redraw. |
 | Panel crashed or rebooted | The boot log prints the reset reason and, after a crash, a coredump summary (see DEVELOPMENT.md). |
 
@@ -353,9 +392,9 @@ include/          config.h (pins, timings, categories), lv_conf.h, secrets.examp
                   (optional, git-ignored: secrets.h, home_positions.h)
 src/main.cpp      setup / loop, screen power management, boot diagnostics
 src/board/        RGB display driver + LVGL glue, GT911 touch
-src/model/        DeviceStore (shared state), settings (NVS), scenes, device models
-src/net/          cloud task, Tuya and eWeLink clients, HTTPS session, web portal + embedded web app
-src/ui/           home screen, device list, pop-ups, alarm screen, smoke alert, settings, theme, fonts
+src/model/        DeviceStore (shared state), settings (NVS), scenes, cameras, device models
+src/net/          cloud task, Tuya and eWeLink clients, HTTPS session, camera stream, web portal + embedded web app
+src/ui/           home screen, device list, pop-ups, camera view, alarm screen, smoke alert, settings, theme, fonts
 src/debug/        serial debug console (screenshots, demo data, test commands)
 tools/            screenshot.py, serial_log.py, make_background.py, bin2c.py
 assets/           built-in home screen image (drawn house: demo-house.svg -> .png -> background.rgb565), Montserrat font (OFL)
@@ -375,10 +414,13 @@ Third-party components:
 
 - [LVGL](https://lvgl.io) 9.2.2 (MIT)
 - [ArduinoJson](https://arduinojson.org) 7.2.1 (MIT)
+- [JPEGDEC](https://github.com/bitbank2/JPEGDEC) 1.8.5 (Apache 2.0)
+- tinyh264 from Espressif's [esp_h264](https://github.com/espressif/esp-h264-component) 1.5.2 (Apache 2.0, see
+  [lib/tinyh264](lib/tinyh264/LICENSE)); prebuilt library, only its memory layout is changed
 - Arduino-ESP32 / ESP-IDF via [pioarduino](https://github.com/pioarduino/platform-espressif32)
   (Apache 2.0 / LGPL)
 - [Montserrat](https://github.com/JulietaUla/Montserrat) SemiBold font (SIL Open Font License 1.1, see
   [assets/fonts/OFL.txt](assets/fonts/OFL.txt))
 
-This project is not affiliated with Tuya, Smart Life, eWeLink, CoolKit, Sonoff or Sunton. All trademarks
+This project is not affiliated with Tuya, Smart Life, eWeLink, CoolKit, Sonoff, Dahua or Sunton. All trademarks
 belong to their owners.

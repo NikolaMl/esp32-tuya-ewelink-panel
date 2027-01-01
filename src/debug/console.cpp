@@ -10,15 +10,18 @@
 
 #include "board/display.h"
 #include "config.h"
+#include "model/cameras.h"
 #include "model/device_store.h"
 #include "model/scenes.h"
 #include "model/settings.h"
 #include "net/web_portal.h"
+#include "net/camera_stream.h"
 #include "net/cloud_task.h"
 #include "net/https_session.h"
 #include "net/tuya_client.h"
 #include "ui/thermo_popup.h"
 #include "ui/alarm_screen.h"
+#include "ui/camera_view.h"
 #include "ui/cover_popup.h"
 #include "ui/home_screen.h"
 #include "ui/settings_screen.h"
@@ -98,17 +101,20 @@ static lv_draw_buf_t* snapshotWithTopLayer() {
 
 static void screenshot(int scale) {
   lv_draw_buf_t* buf = snapshotWithTopLayer();
-  if (!buf) {
+  // Nema memorije za kopiju (npr. otvorena kamera): čitaj ono što je već na ekranu
+  const uint8_t* data = buf ? buf->data : display::shown();
+  if (!data) {
     Serial.println("@ERR snapshot");
     return;
   }
-  const uint32_t sw = buf->header.w, sh = buf->header.h, stride = buf->header.stride;
+  const uint32_t sw = buf ? buf->header.w : LCD_H_RES, sh = buf ? buf->header.h : LCD_V_RES;
+  const uint32_t stride = buf ? buf->header.stride : LCD_H_RES * 2;
   const uint32_t w = sw / scale, h = sh / scale;
   auto pixel = [&](uint32_t x, uint32_t y) -> uint16_t {
-    if (scale == 1) return reinterpret_cast<const uint16_t*>(buf->data + y * stride)[x];
+    if (scale == 1) return reinterpret_cast<const uint16_t*>(data + y * stride)[x];
     uint32_t r = 0, g = 0, b = 0;
     for (int dy = 0; dy < 2; dy++) {
-      const uint16_t* row = reinterpret_cast<const uint16_t*>(buf->data + (y * 2 + dy) * stride);
+      const uint16_t* row = reinterpret_cast<const uint16_t*>(data + (y * 2 + dy) * stride);
       for (int dx = 0; dx < 2; dx++) {
         const uint16_t c = row[x * 2 + dx];
         r += c >> 11;
@@ -144,7 +150,7 @@ static void screenshot(int scale) {
       }
     }
   }
-  lv_draw_buf_destroy(buf);
+  if (buf) lv_draw_buf_destroy(buf);
   if (!ok) {
     Serial.println("@ERR memorija");
     return;
@@ -153,7 +159,13 @@ static void screenshot(int scale) {
   const size_t chunks = (s_rleLen + CHUNK - 1) / CHUNK;
   Serial.printf("\n@H %u %u %u %u%s\n", (unsigned)w, (unsigned)h, (unsigned)s_rleLen, (unsigned)chunks,
                 raw ? " raw" : "");
-  for (size_t i = 0; i < chunks; i++) sendChunk("@S", i);
+  for (size_t i = 0; i < chunks; i++) {
+    sendChunk("@S", i);
+    if (i % 32 == 31) {  // log_i iz drugog taska vrti petlju dok se UART ne isprazni; bez pauze ga sruši watchdog
+      Serial.flush();
+      delay(3);
+    }
+  }
   Serial.println("@E");
 }
 
@@ -409,6 +421,16 @@ static void showcase(bool smoke) {
   scs[2].actions = {{"demo-l1", "off"}, {"demo-l2", "off"}, {"demo-l4", "off"}, {"demo-t1", "t17"}};
   scenes::setDemo(scs);
 
+  std::vector<cameras::Camera> cams;
+  for (const char* name : {"Front door", "Driveway", "Garden", "Garage"}) {
+    cameras::Camera c;
+    c.id = "demo" + String(cams.size() + 1);
+    c.name = name;
+    c.host = cameras::DEMO_HOST;
+    cams.push_back(c);
+  }
+  cameras::setDemo(cams);
+
   // Oznake na ugrađenoj slici kuće (assets/demo-house.svg)
   auto at = [](const char* key, int16_t x, int16_t y) {
     settings::Position p;
@@ -420,7 +442,8 @@ static void showcase(bool smoke) {
   home_ui::showcase({at("demo-l2", 306, 234), at("demo-l3", 504, 234), at("demo-l1", 307, 343),
                      at("demo-l4", 540, 341), at("demo-l5", 442, 290), at("demo-e1", 300, 440),
                      at("demo-c1", 662, 359), at("demo-s1", 95, 150), at("demo-t1", 705, 215),
-                     at("demo-v1", 442, 372), at("demo-m1", 690, 440), at("demo-d1", 405, 150)});
+                     at("demo-v1", 442, 372), at("demo-m1", 690, 440), at("demo-d1", 405, 150),
+                     at("cam:demo1", 560, 440)});
   Serial.printf("@OK show%s\n", smoke ? " dim" : "");
 }
 
@@ -484,6 +507,21 @@ static void handle(const String& cmd) {
   } else if (cmd.startsWith("gs ")) {
     ui::scrollList(cmd.substring(3).toInt());
     Serial.println("@OK lista pomerena");
+  } else if (cmd == "cam" || cmd.startsWith("cam ")) {
+    // "cam N" otvara N-tu kameru (od 0), "cam a" sve, "cam x" zatvara, "cam" ispisuje stanje
+    const std::vector<cameras::Camera> v = cameras::all();
+    const String a = cmd.length() > 4 ? cmd.substring(4) : String();
+    if (a == "x") camera_ui::closeAll();
+    else if (a == "a") camera_ui::openAll();
+    else if (a.length() && isdigit((unsigned char)a[0]) && (size_t)a.toInt() < v.size()) camera_ui::open(v[a.toInt()].id);
+    for (size_t i = 0; i < cameras::MAX_CAMERAS; i++) {
+      const camera::Status st = camera::status(i);
+      if (i && st.state == camera::State::Idle) continue;
+      Serial.printf("[kamera] slika %u: stanje %d %ux%u %s %.1f sl/s %s\n", (unsigned)i, (int)st.state, st.w, st.h,
+                    st.video ? "video" : "slike", st.fps, st.error.c_str());
+    }
+    Serial.printf("@OK cam %u kom, PSRAM %u KB, heap %u KB\n", (unsigned)v.size(), (unsigned)(ESP.getFreePsram() / 1024),
+                  (unsigned)(ESP.getFreeHeap() / 1024));
   } else if (cmd == "dt") {
     demoNew();
   } else if (cmd == "dv") {

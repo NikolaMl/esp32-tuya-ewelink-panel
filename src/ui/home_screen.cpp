@@ -6,11 +6,13 @@
 #include <vector>
 
 #include "config.h"
+#include "model/cameras.h"
 #include "model/device_store.h"
 #include "model/scenes.h"
 #include "model/settings.h"
 #include "ui/alarm_screen.h"
 #include "ui/background.h"
+#include "ui/camera_view.h"
 #include "ui/cover_popup.h"
 #include "ui/settings_screen.h"
 #include "ui/thermo_popup.h"
@@ -36,7 +38,7 @@ static bool s_edit = false;
 static String s_lockAlarm;  // id centrale na koju vodi katanac
 static uint32_t s_seenRev = 0, s_seenHidden = 0, s_seenUi = 0, s_lastTick = 0;
 
-enum class Kind : uint8_t { Sensor, Light, Cover, Smoke, Scene, Thermo, Binary };
+enum class Kind : uint8_t { Sensor, Light, Cover, Smoke, Scene, Thermo, Binary, Camera };
 struct Item {
   Kind kind;
   String key;
@@ -148,7 +150,7 @@ static void updateDots();
 
 // Naziv (kod svetla: pločica sa nazivom) se vidi samo dok se raspoređuje
 static lv_obj_t* nameBox(const Item& it) {
-  return it.kind == Kind::Light || it.kind == Kind::Cover ? lv_obj_get_parent(it.name) : it.name;
+  return it.kind == Kind::Light || it.kind == Kind::Cover || it.kind == Kind::Camera ? lv_obj_get_parent(it.name) : it.name;
 }
 
 void setEditMode(bool on) {
@@ -517,6 +519,22 @@ static void applyCover(Item& it, const CoverState& c) {
   lv_obj_set_style_text_color(it.value, c.online ? WHITE : lv_color_hex(0x6E7782), 0);
 }
 
+// Kamera: dodir otvara sliku uživo preko celog ekrana
+static void onCameraClicked(lv_event_t* e) {
+  if (s_edit) return;
+  camera_ui::open(static_cast<const char*>(lv_event_get_user_data(e)));
+}
+
+static Item makeCamera(const cameras::Camera& c, uint8_t style) {
+  Item it = makeRound(Kind::Camera, c.id, style, &lv_font_montserrat_28, LV_SYMBOL_EYE_OPEN, onCameraClicked);
+  it.key = cameras::keyFor(c.id);  // dodir dobija id, raspored ključ "cam:<id>"
+  if (style == settings::STYLE_INVISIBLE) {
+    lv_obj_set_style_bg_opa(it.grip, 0, 0);
+    lv_obj_set_style_border_opa(it.grip, 40, 0);
+  }
+  return it;
+}
+
 static void applyLight(Item& it, const SwitchState& s) {
   setText(it.name, s.name.c_str());
   const int8_t shown = (s.online ? 1 : 0) | (s.on ? 2 : 0) | (s.pending ? 4 : 0);
@@ -661,6 +679,7 @@ static void sync(bool force = false) {
   const std::vector<CoverState> covers = g_store.covers();
   const std::vector<SmokeInfo> smokes = g_store.smokes();
   const std::vector<scenes::Scene> scs = scenes::all();
+  const std::vector<cameras::Camera> cams = cameras::all();
   const std::vector<ThermostatState> thermos = g_store.thermostats();
   const std::vector<BinarySensorState> bins = g_store.binaries();
   std::vector<settings::Position> pos = s_show ? std::vector<settings::Position>() : settings::positions();
@@ -682,6 +701,12 @@ static void sync(bool force = false) {
       for (size_t i = 0; dev < 0 && i < scs.size(); i++)
         if (scs[i].id == scenes::idOf(pos[p].key)) dev = i;
       if (dev >= 0) want.push_back({Kind::Scene, dev, (uint16_t)p});
+      continue;
+    }
+    if (cameras::isCameraKey(pos[p].key)) {
+      for (size_t i = 0; dev < 0 && i < cams.size(); i++)
+        if (cams[i].id == cameras::idOf(pos[p].key)) dev = i;
+      if (dev >= 0) want.push_back({Kind::Camera, dev, (uint16_t)p});
       continue;
     }
     for (size_t i = 0; dev < 0 && i < sensors.size(); i++)
@@ -735,6 +760,7 @@ static void sync(bool force = false) {
                         : w.kind == Kind::Smoke ? makeSmoke(smokes[w.dev])
                         : w.kind == Kind::Thermo ? makeThermo(thermos[w.dev])
                         : w.kind == Kind::Binary ? makeBinary(bins[w.dev])
+                        : w.kind == Kind::Camera ? makeCamera(cams[w.dev], pos[w.slot].style)
                                                 : makeScene(scs[w.dev]));
       s_items.back().slot = w.slot;
     }
@@ -746,6 +772,7 @@ static void sync(bool force = false) {
     else if (want[i].kind == Kind::Smoke) applySmoke(s_items[i], smokes[want[i].dev]);
     else if (want[i].kind == Kind::Thermo) applyThermo(s_items[i], thermos[want[i].dev]);
     else if (want[i].kind == Kind::Binary) applyBinary(s_items[i], bins[want[i].dev]);
+    else if (want[i].kind == Kind::Camera) setText(s_items[i].name, cams[want[i].dev].name.c_str());
     else setText(s_items[i].name, scs[want[i].dev].name.c_str());
   }
   if (!same || force) {
@@ -770,24 +797,61 @@ static void showBackground() {
   lv_obj_invalidate(s_scr);
 }
 
-static void updateDots() {
+lv_obj_t* makeDots(lv_obj_t* parent) {
+  lv_obj_t* o = box(parent);
+  lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(o, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(o, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(o, 7, 0);
+  lv_obj_set_style_pad_hor(o, 12, 0);
+  lv_obj_set_style_pad_ver(o, 7, 0);
+  lv_obj_set_style_radius(o, 14, 0);
+  glass(o, 110);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_align(o, LV_ALIGN_BOTTOM_MID, 0, -12);
+  return o;
+}
+
+void drawDots(lv_obj_t* dots, int current) {
   const std::vector<String> names = s_show ? std::vector<String>{String()} : settings::pageNames();
-  lv_obj_clean(s_dots);
-  for (size_t i = 0; i < names.size(); i++) {
-    lv_obj_t* d = box(s_dots);
-    const bool cur = i == s_page;
+  lv_obj_clean(dots);
+  for (int i = camera_ui::available() ? CAMERAS_PAGE : 0; i < (int)names.size(); i++) {
+    lv_obj_t* d = box(dots);
+    const bool cur = i == current;
     lv_obj_set_size(d, cur ? 22 : 9, 9);
     lv_obj_set_style_radius(d, 5, 0);
     lv_obj_set_style_bg_color(d, WHITE, 0);
     lv_obj_set_style_bg_opa(d, cur ? LV_OPA_COVER : 110, 0);
   }
-  if (s_page < names.size() && names[s_page].length()) label(s_dots, F_SMALL, WHITE, names[s_page].c_str());
-  const bool multi = names.size() > 1 && !s_edit;
-  setVisible(s_dots, multi);
-  setVisible(s_prev, multi);
-  setVisible(s_next, multi);
+  const String name = current == CAMERAS_PAGE          ? String(TR("Kamere", "Cameras"))
+                      : current < (int)names.size() ? names[current]
+                                                    : String();
+  if (name.length()) label(dots, F_SMALL, WHITE, name.c_str());
+}
+
+// Sused prikazanog dela: -1 = levo, 1 = desno. Kamere su levi kraj, poslednji deo desni; bez kamera se
+// delovi listaju u krug. Vraća s_page ako na toj strani nema ničega.
+static int neighbour(int dir) {
+  const int n = pageCount(), p = s_page + dir;
+  if (camera_ui::available()) return p < 0 ? CAMERAS_PAGE : p < n ? p : s_page;
+  return (p + n) % n;
+}
+
+static void step(int dir) {
+  if (s_edit) return;
+  const int p = neighbour(dir);
+  if (p == CAMERAS_PAGE) camera_ui::openAll();
+  else setPage(p);
+}
+
+static void updateDots() {
+  drawDots(s_dots, s_page);
+  const bool prev = !s_edit && neighbour(-1) != s_page, next = !s_edit && neighbour(1) != s_page;
+  setVisible(s_dots, prev || next);
+  setVisible(s_prev, prev);
+  setVisible(s_next, next);
   // Poruka o grešci dole levo ide desno od strelice
-  lv_obj_align(s_status, LV_ALIGN_BOTTOM_LEFT, multi ? 16 + 54 + 12 : 16, -16);
+  lv_obj_align(s_status, LV_ALIGN_BOTTOM_LEFT, prev ? 16 + 54 + 12 : 16, -16);
 }
 
 void setPage(uint8_t page) {
@@ -840,6 +904,7 @@ void update() {
     s_seenHidden = hid;
     sync(true);
   } else if (rev != s_seenRev || hid != s_seenHidden) {
+    if (hid != s_seenHidden) updateDots();  // možda je isključena poslednja kamera
     s_seenRev = rev;
     s_seenHidden = hid;
     sync();
@@ -862,14 +927,13 @@ lv_obj_t* build() {
   lv_obj_set_style_bg_opa(s_scr, LV_OPA_COVER, 0);
   lv_obj_add_event_cb(s_scr, [](lv_event_t*) { setEditMode(true); }, LV_EVENT_LONG_PRESSED, nullptr);
   if (lv_indev_t* in = lv_indev_get_next(nullptr)) lv_indev_set_long_press_time(in, 800);
-  // Prevlačenje levo/desno = sledeći/prethodni deo kuće (u krug)
+  // Prevlačenje levo/desno = sledeći/prethodni deo kuće; levo od prvog su kamere
   lv_obj_add_event_cb(s_scr, [](lv_event_t*) {
-    const uint8_t n = pageCount();
-    if (s_edit || n < 2) return;
+    if (s_edit) return;
     const lv_dir_t d = lv_indev_get_gesture_dir(lv_indev_active());
     if (d != LV_DIR_LEFT && d != LV_DIR_RIGHT) return;
     lv_indev_wait_release(lv_indev_active());  // bez "klika" na svetlo ispod prsta
-    setPage(d == LV_DIR_LEFT ? (s_page + 1) % n : (s_page + n - 1) % n);
+    step(d == LV_DIR_LEFT ? 1 : -1);
   }, LV_EVENT_GESTURE, nullptr);
 
   s_bg = lv_image_create(s_scr);
@@ -961,28 +1025,12 @@ lv_obj_t* build() {
   lv_obj_add_flag(s_status, LV_OBJ_FLAG_HIDDEN);
 
   // Tačkice delova (kad ih ima više), dole na sredini
-  s_dots = box(s_scr);
-  lv_obj_set_size(s_dots, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_flex_flow(s_dots, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(s_dots, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(s_dots, 7, 0);
-  lv_obj_set_style_pad_hor(s_dots, 12, 0);
-  lv_obj_set_style_pad_ver(s_dots, 7, 0);
-  lv_obj_set_style_radius(s_dots, 14, 0);
-  glass(s_dots, 110);
-  lv_obj_set_style_border_width(s_dots, 0, 0);
-  lv_obj_align(s_dots, LV_ALIGN_BOTTOM_MID, 0, -12);
+  s_dots = makeDots(s_scr);
 
   // Strelice za prethodni/sledeći deo (pored prevlačenja), dole u uglovima
-  s_prev = roundButton(s_scr, LV_SYMBOL_LEFT, [](lv_event_t*) {
-    const uint8_t n = pageCount();
-    if (n > 1) setPage((s_page + n - 1) % n);
-  });
+  s_prev = roundButton(s_scr, LV_SYMBOL_LEFT, [](lv_event_t*) { step(-1); });
   lv_obj_align(s_prev, LV_ALIGN_BOTTOM_LEFT, 16, -16);
-  s_next = roundButton(s_scr, LV_SYMBOL_RIGHT, [](lv_event_t*) {
-    const uint8_t n = pageCount();
-    if (n > 1) setPage((s_page + 1) % n);
-  });
+  s_next = roundButton(s_scr, LV_SYMBOL_RIGHT, [](lv_event_t*) { step(1); });
   lv_obj_align(s_next, LV_ALIGN_BOTTOM_RIGHT, -16, -16);
   showBackground();
   updateDots();

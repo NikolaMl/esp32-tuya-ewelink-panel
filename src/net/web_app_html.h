@@ -95,6 +95,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .sch input{flex:1 1 180px;min-width:0;font-weight:600}
 .scrow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) auto;gap:6px;margin-top:6px}
 .scrow select{padding:8px 8px}
+.camg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:0 8px}.camg.two{grid-template-columns:1fr 1fr}
 .pgbar{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;scrollbar-width:none}
 .pgbar::-webkit-scrollbar{display:none}
 .pgbar button{flex:none;border:1px solid var(--line);background:var(--card2);color:var(--text);padding:7px 14px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer}
@@ -121,7 +122,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 
 <div id="app" style="display:none">
 <header><h1>Panel</h1><div class="sub" id="status"></div>
-<nav id="tabs"><button data-t="layout" class="on" data-en="Layout">Raspored</button><button data-t="scenes" data-en="Scenes">Scene</button><button data-t="devices" data-en="Devices">Uređaji</button><button data-t="screen" data-en="Screen">Ekran</button><button data-t="acc" data-en="Accounts">Nalozi</button></nav></header>
+<nav id="tabs"><button data-t="layout" class="on" data-en="Layout">Raspored</button><button data-t="scenes" data-en="Scenes">Scene</button><button data-t="cams" data-en="Cameras">Kamere</button><button data-t="devices" data-en="Devices">Uređaji</button><button data-t="screen" data-en="Screen">Ekran</button><button data-t="acc" data-en="Accounts">Nalozi</button></nav></header>
 <main>
 <section id="layout" class="on"><div class="lay">
 <div class="card" style="margin:0"><div class="pgbar" id="pgTabs"></div>
@@ -156,6 +157,20 @@ Na panelu je u listi uređaja (sekcija Scene), a dugme možeš staviti i na slik
 komande koje nešto menjaju; za isključivanje uključenog alarma panel traži PIN.</p>
 <div id="scList"></div>
 <div class="row"><button class="btn" id="scAdd" data-en="+ New scene">+ Nova scena</button><button class="btn primary" id="scSave" disabled data-en="Save scenes">Sačuvaj scene</button></div></div></section>
+
+<section id="cams"><div class="card"><h2 data-en="Dahua cameras">Dahua kamere</h2>
+<p class="hint" data-en="The panel reads the picture straight from the camera or recorder (NVR) on your home network, not through DMSS. You need its IP address,
+the user name and password of the device itself, and the channel number (1 for a single camera). Tip: create a separate user with
+live view rights only.">Panel čita sliku direktno sa kamere ili snimača (NVR) u kućnoj mreži, ne preko DMSS-a. Treba ti njegova IP adresa,
+korisničko ime i lozinka samog uređaja i broj kanala (kod jedne kamere 1). Savet: napravi poseban nalog koji sme samo
+da gleda uživo.</p>
+<div id="camList"></div>
+<div class="row"><button class="btn" id="camAdd" data-en="+ Camera">+ Kamera</button><button class="btn primary" id="camSave" disabled data-en="Save cameras">Sačuvaj kamere</button></div>
+<p class="hint" data-en="All cameras are together on the page to the left of the home screen; tap one to open it full screen. HD is the sharpest picture
+the panel can get, up to 2 per second. On a recorder (XVR/NVR) set Sub Stream 1 to H.264 with the Baseline profile, 704×576 (Camera → Encode): without that the picture is only
+352×288. That changes the low quality stream in DMSS too.">Sve kamere su zajedno na stranici levo od početnog ekrana; dodir na jednu je otvara preko celog ekrana. HD je najoštrija slika koju panel
+može da dobije, do 2 u sekundi. Na snimaču (XVR/NVR) podesi Sub Stream 1 na H.264 sa profilom Baseline, 704×576 (Camera → Encode): bez toga je slika samo 352×288.
+To menja i tok slabijeg kvaliteta u DMSS-u.</p></div></section>
 
 <section id="devices"><div class="card"><h2 data-en="Devices on the panel">Uređaji na panelu</h2>
 <p class="hint" data-en="The panel completely ignores a disabled device: it is not in the list or on the photo, gets no commands (not even from scenes),
@@ -207,7 +222,7 @@ function applyStatic(){document.documentElement.lang=LANG;
  document.querySelectorAll('#langSeg button').forEach(b=>b.classList.toggle('on',b.dataset.l==LANG))}
 // Novi jezik: sve se ponovo ispiše, nesačuvane izmene (raspored, scene, polja) ostaju
 function useLang(l){if((l!='sr'&&l!='en')||l==LANG)return false;LANG=l;mkCats();applyStatic();return true}
-function relabel(){renderStatus();renderPages();drawBg();renderMarkers();renderPalette();renderSel();drawScenes();renderDevices();renderAccText()}
+function relabel(){renderStatus();renderPages();drawBg();renderMarkers();renderPalette();renderSel();drawScenes();drawCams();renderDevices();renderAccText()}
 // 403/429: PIN ne važi (panel restartovan, nov PIN) ili previše pokušaja -> polje za PIN; izmene ostaju
 async function api(p,o={}){let r;
  try{r=await fetch(p+(p.includes('?')?'&':'?')+'pin='+encodeURIComponent(pin),o)}
@@ -228,7 +243,7 @@ function showPin(err){$('#app').style.display='none';$('#pinbox').style.display=
 $('#pinGo').onclick=()=>{pin=$('#pinIn').value.trim();start()};
 $('#pinIn').onkeydown=e=>{if(e.key=='Enter')$('#pinGo').click()};
 
-async function load(){S=await (await api('/api/state')).json();useLang(S.lang);renderStatus();renderLayout();renderScenes();renderDevices();renderScreen();renderAcc()}
+async function load(){S=await (await api('/api/state')).json();useLang(S.lang);renderStatus();renderLayout();renderScenes();renderCams();renderDevices();renderScreen();renderAcc()}
 function stText(c){return{ok:t('povezano','connected'),connecting:t('povezivanje…','connecting…'),disabled:c.msg||t('nije podešen','not set up'),error:c.msg||t('greška','error')}[c.state]}
 function renderStatus(){$('#status').innerHTML=esc(S.wifi)+' · '+esc(S.ip)+' · <span class="src t">T</span>Tuya: '+esc(stText(S.tuya))
  +(S.ewelink&&S.ewelink.state!='disabled'?' · <span class="src e">e</span>eWeLink: '+esc(stText(S.ewelink)):'')}
@@ -236,9 +251,9 @@ function renderStatus(){$('#status').innerHTML=esc(S.wifi)+' · '+esc(S.ip)+' ·
 // ---------- raspored: L = oznake na slici [{k,x,y,s}] (centar u pikselima panela 800x480).
 // Prekidač može na sliku više puta; temperatura najviše jednom. SEL = izabrana oznaka (objekat iz L).
 let L=[],D=null,SEL=null,PG=0,bgCache={};  // PG = prikazani deo kuće
-const placeable=it=>'slcdxtvm'.includes(it.t);
+const placeable=it=>'slcdxtvmk'.includes(it.t);
 const once=t=>'sdtvm'.includes(t);  // temperatura, dim, termostat, vrata, pokret: najviše jednom po delu
-const round=t=>t=='l'||t=='c';  // okrugla oznaka: dugme ili nevidljivo polje
+const round=t=>t=='l'||t=='c'||t=='k';  // okrugla oznaka: dugme ili nevidljivo polje
 const itemOf=k=>S.items.find(i=>i.k==k);
 const onPg=p=>p.g==PG;
 const countOf=k=>L.filter(p=>p.k==k&&onPg(p)).length;
@@ -249,7 +264,7 @@ let CATS=[],ACT_OPS={};
 function mkCats(){
  CATS=[['a','Alarm','🔔',i=>i.t=='a'],['x',t('Scene','Scenes'),'🎬',i=>i.t=='x'],['s',t('Temperatura','Temperature'),'🌡️',i=>i.t=='s'],['light',t('Svetla','Lights'),'💡',sw('light')],['switch',t('Prekidači','Switches'),'🔘',sw('switch')],
   ['socket',t('Utičnice','Sockets'),'🔌',sw('socket')],['c',t('Roletne','Blinds'),'🪟',i=>i.t=='c'],['t',t('Termostati','Thermostats'),'♨️',i=>i.t=='t'],['climate',t('Klima','Climate'),'❄️',sw('climate')],
-  ['d',t('Detektori dima','Smoke detectors'),'🔥',i=>i.t=='d'],['v',t('Vrata i prozori','Doors & windows'),'🚪',i=>i.t=='v'],['m',t('Pokret','Motion'),'🏃',i=>i.t=='m'],
+  ['d',t('Detektori dima','Smoke detectors'),'🔥',i=>i.t=='d'],['v',t('Vrata i prozori','Doors & windows'),'🚪',i=>i.t=='v'],['m',t('Pokret','Motion'),'🏃',i=>i.t=='m'],['k',t('Kamere','Cameras'),'📷',i=>i.t=='k'],
   ['security',t('Sigurnost','Security'),'🛡️',sw('security')],['other',t('Ostalo','Other'),'⚙️',sw('other')]];
  ACT_OPS={l:[['on',t('Upali','Turn on')],['off',t('Ugasi','Turn off')]],c:[['open',t('Podigni','Open')],['close',t('Spusti','Close')],['stop',t('Zaustavi','Stop')]],
   a:[['away',t('Uključi – odsutan','Arm – away')],['home',t('Uključi – kod kuće','Arm – home')],['disarm',t('Isključi (PIN na panelu)','Disarm (PIN on the panel)')]]}}
@@ -309,13 +324,15 @@ function renderSel(){const b=$('#sel'),p=SEL,it=p&&itemOf(p.k);if(!it||it.h){b.s
  b.innerHTML='<div class="selh"><b>'+srcIc(it)+esc(it.n)+(n>1?' <span class="chip">'+nr+t(' od ',' of ')+n+'</span>':'')+'</b><span class="acts">'
   +(round(it.t)?'<button class="btn sm" id="selDup">'+t('+ Još jedno','+ One more')+'</button>':'')+'<button class="btn sm" id="selRm">'+t('Ukloni','Remove')+'</button></span></div>'+(round(it.t)?
   '<div class="seg" id="selSt"><button data-s="0" class="'+(inv?'':'on')+'">'+t('● Dugme','● Button')+'</button><button data-s="1" class="'+(inv?'on':'')+'">'+t('◌ Nevidljivo','◌ Invisible')+'</button></div>'+
-  '<p class="hint">'+(it.t=='c'?(inv?t('Na panelu nema dugmeta, samo jedva vidljiv krug. Postavi isprekidani krug preko prozora sa roletnom: dodir na to mesto otvara Gore / Stop / Dole.',
+  '<p class="hint">'+(it.t=='k'?(inv?t('Na panelu nema dugmeta, samo jedva vidljiv krug. Postavi ga preko mesta koje kamera gleda: dodir otvara sliku uživo.',
+   'No button on the panel, just a faint circle. Put it over the spot the camera watches: tapping it opens the live picture.')
+  :t('Okruglo dugme sa ikonicom oka; dodir otvara sliku uživo preko celog ekrana.','Round button with an eye icon; tapping it opens the live picture full screen.')):it.t=='c'?(inv?t('Na panelu nema dugmeta, samo jedva vidljiv krug. Postavi isprekidani krug preko prozora sa roletnom: dodir na to mesto otvara Gore / Stop / Dole.',
    'No button on the panel, just a faint circle. Put the dashed circle over the window with the blind: tapping that spot opens Up / Stop / Down.')
   :t('Okruglo dugme sa strelicama; dodir otvara Gore / Stop / Dole.','Round button with arrows; tapping it opens Up / Stop / Down.'))
   :(inv?t('Na panelu nema dugmeta, samo jedva vidljiv krug. Postavi isprekidani krug preko sijalice na slici: dodir na to mesto pali/gasi svetlo, a upaljeno zasija.',
    'No button on the panel, just a faint circle. Put the dashed circle over the bulb in the photo: tapping that spot switches the light, and it glows when on.')
   :t('Okruglo dugme sa ikonicom; kad je svetlo upaljeno, dugme je providno žuto.','Round button with an icon; when the light is on, the button turns translucent yellow.'))
-  +(n>1?t(' Sve oznake ovog prekidača pale isto svetlo.',' All markers of this switch control the same light.'):''))+'</p>'
+  +(n>1&&it.t=='l'?t(' Sve oznake ovog prekidača pale isto svetlo.',' All markers of this switch control the same light.'):''))+'</p>'
   :'<p class="hint">'+(it.t=='x'?t('Dugme scene: dodir na panelu pokreće scenu (uređaji se podešavaju u tabu Scene).','Scene button: tapping it on the panel runs the scene (its devices are set in the Scenes tab).')
   :it.t=='d'?t('Detektor dima: na panelu kvačica kad je sve u redu, crveno „DIM!“ kad javi dim (uz crveno upozorenje preko celog ekrana).',
    'Smoke detector: a check mark on the panel when all is OK, a red “SMOKE!” when it detects smoke (plus a red warning over the whole screen).')
@@ -398,6 +415,34 @@ $('#scSave').onclick=async()=>{if(SC.some(s=>!s.n.trim()))return toast(t('Svaka 
  try{await post('/api/scenes',{scenes:SC.map(s=>({id:s.id,n:s.n.trim(),a:s.a}))});const n=await (await api('/api/state')).json();
   S.items=n.items;S.scenes=n.scenes;if(!dirty){S.layout=n.layout;renderLayout()}else{renderPalette();renderMarkers()}renderScenes(true);renderDevices();toast(t('Scene sačuvane','Scenes saved'))}catch(e){toast(e.message,1)}};
 
+// ---------- kamere: CM = kopija za uređivanje; w = nova lozinka (prazno = ostaje sačuvana)
+let CM=[],cmDirty=false;
+function setCmDirty(v){cmDirty=v;$('#camSave').disabled=!v}
+function renderCams(force){if(cmDirty&&!force)return;CM=(S.cams||[]).map(c=>({...c,has:c.w,w:''}));setCmDirty(false);drawCams()}
+function drawCams(){
+ $('#camList').innerHTML=CM.length?CM.map((c,i)=>`<div class="scene" data-i="${i}"><div class="sch"><input type="text" style="flex-basis:100px" data-f="n" maxlength="32" value="${esc(c.n)}" placeholder="${t('Naziv (npr. Kapija)','Name (e.g. Gate)')}">`
+  +`<button class="btn sm" data-show>${t('▶ Prikaži','▶ Show')}</button><button class="btn sm" data-del>${t('Obriši','Delete')}</button></div>`
+  +`<div class="camg"><div><label>${t('IP adresa','IP address')}</label><input type="text" data-f="h" maxlength="80" autocapitalize="off" autocomplete="off" value="${esc(c.h)}" placeholder="192.168.1.108"></div>`
+  +`<div><label>${t('Kanal','Channel')}</label><input type="number" data-f="c" min="1" max="128" value="${+c.c||1}"></div><div><label>HTTP port</label><input type="number" data-f="p" min="1" max="65535" value="${+c.p||80}"></div></div>`
+  +`<div class="camg two"><div><label>${t('Korisničko ime','User name')}</label><input type="text" data-f="u" maxlength="64" autocapitalize="off" autocomplete="off" value="${esc(c.u)}" placeholder="admin"></div>`
+  +`<div><label>${t('Lozinka','Password')}</label><input type="password" data-f="w" maxlength="64" autocomplete="new-password" value="${esc(c.w)}" placeholder="${c.has?t('sačuvana','saved'):''}"></div></div></div>`).join('')
+  :'<p class="hint">'+t('Još nema kamera. „+ Kamera“ ispod.','No cameras yet. “+ Camera” below.')+'</p>';
+ $('#camList').querySelectorAll('.scene').forEach(el=>{const c=CM[+el.dataset.i];
+  el.querySelectorAll('[data-f]').forEach(x=>x.oninput=()=>{c[x.dataset.f]=x.type=='number'?+x.value:x.value;setCmDirty(true)});
+  el.querySelector('[data-del]').onclick=()=>{if(!confirm(t('Obrisati kameru „'+c.n+'“?','Delete camera “'+c.n+'”?')))return;CM.splice(CM.indexOf(c),1);setCmDirty(true);drawCams()};
+  el.querySelector('[data-show]').onclick=async e=>{if(cmDirty||!c.id)return toast(t('Prvo sačuvaj kamere','Save the cameras first'),1);
+   const b=e.target;b.disabled=true;try{await post('/api/cameras/show',{id:c.id});toast(t('Otvaram na panelu…','Opening on the panel…'));
+    for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,1500));const s=await (await api('/api/cameras/status')).json();
+     if(s.state=='ok'){toast(t('Radi: ','It works: ')+(s.video?t('video ','video '):t('slika za slikom ','snapshots '))+s.w+'×'+s.h);break}
+     if(s.state=='error'){toast(s.msg,1);break}if(s.state=='idle'&&i>1)break}}catch(x){toast(x.message,1)}b.disabled=false}})}
+// Nova kamera preuzima adresu i nalog od prethodne (snimač sa više kanala): menja se samo kanal
+$('#camAdd').onclick=()=>{if(CM.length>=8)return toast(t('Najviše 8 kamera','At most 8 cameras'),1);const l=CM[CM.length-1];
+ CM.push({n:t('Kamera ','Camera ')+(CM.length+1),h:l?l.h:'',p:l?l.p:80,c:l?(+l.c||1)+1:1,u:l?l.u:'admin',w:l?l.w:''});setCmDirty(true);drawCams()};
+$('#camSave').onclick=async()=>{const bad=CM.find(c=>!String(c.h).trim());if(bad)return toast(bad.n+t(': unesi IP adresu',': enter the IP address'),1);
+ if(CM.some(c=>!c.has&&!c.w)&&!confirm(t('Neka kamera nema lozinku. Sačuvati ipak?','A camera has no password. Save anyway?')))return;
+ try{await post('/api/cameras',{cams:CM.map(({id,n,h,p,c,u,w})=>({id,n:n.trim(),h:String(h).trim(),p,c,u:u.trim(),...(w?{w}:{})}))});const n=await (await api('/api/state')).json();
+  S.items=n.items;S.cams=n.cams;if(!dirty){S.layout=n.layout;renderLayout()}else{renderPalette();renderMarkers()}renderCams(true);renderDevices();toast(t('Kamere sačuvane','Cameras saved'))}catch(e){toast(e.message,1)}};
+
 // ---------- uređaji
 function renderDevices(){
  $('#devList').innerHTML=CATS.map(([,title,ic,has])=>{const its=S.items.filter(has);if(!its.length)return'';
@@ -470,9 +515,9 @@ document.querySelectorAll('#langSeg button').forEach(b=>b.onclick=async()=>{cons
  try{const r=await post('/api/lang',{lang:l});if(r.restart)RST=Date.now()+20000;S.lang=l;if(useLang(l))relabel();
   toast(r.restart?t('Panel se restartuje… (par sekundi)','The panel is restarting… (a few seconds)'):t('Sačuvano','Saved'));
   if(r.restart){setTimeout(poll,9000);setTimeout(poll,16000)}}catch(e){toast(e.message,1)}});
-async function poll(){if(document.hidden||!ON||!S||dirty||D)return;try{const n=await (await api('/api/state')).json();const f=a=>JSON.stringify([a.items.map(i=>[i.k,i.v,i.on,i.o,i.h]),a.layout,a.pages,a.scenes]);
+async function poll(){if(document.hidden||!ON||!S||dirty||D)return;try{const n=await (await api('/api/state')).json();const f=a=>JSON.stringify([a.items.map(i=>[i.k,i.v,i.on,i.o,i.h]),a.layout,a.pages,a.scenes,a.cams]);
  const lc=useLang(n.lang);
- if(f(n)!=f(S)){S=n;renderLayout();renderScenes();renderDevices()}S.tuya=n.tuya;S.ewelink=n.ewelink;S.lang=n.lang;renderStatus();if(lc)relabel()}catch(e){}}
+ if(f(n)!=f(S)){S=n;renderLayout();renderScenes();renderCams();renderDevices()}S.tuya=n.tuya;S.ewelink=n.ewelink;S.lang=n.lang;renderStatus();if(lc)relabel()}catch(e){}}
 setInterval(poll,15000);
 document.addEventListener('visibilitychange',poll);  // povratak na stranicu: odmah proveri PIN i stanje
 mkCats();applyStatic();

@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 
+#include "net/http_digest.h"
 #include "net/tuya_client.h"
 #include "util/crypto.h"
 
@@ -36,6 +37,14 @@ bool run() {
                     TuyaClient::sortedQuery({{"size", "100"}, {"last_row_key", "k1"}}, false);
   ok &= check("tuya-list", tuyaSign("tok789", "GET", "", pq),
               "4E4AAD64B85F9E653DF9E8804D40BC581D45C325BACF54968287569755304F9D");
+  // Primer iz RFC 2617 (prijava na kamere)
+  DigestAuth da;
+  da.setCredentials("Mufasa", "Circle Of Life");
+  da.challenge("Digest realm=\"testrealm@host.com\", qop=\"auth,auth-int\", "
+               "nonce=\"dcd98b7102dd2f0e8b11d0f600bfb0c093\", opaque=\"5ccc069c403ebaf9f0171e9517f40e41\"");
+  const String dh = da.header("/dir/index.html", "0a4f113b");
+  const int dp = dh.indexOf("response=\"");
+  ok &= check("http-digest", dp < 0 ? String() : dh.substring(dp + 10, dp + 42), "6629fae49393a05397450978507c4ef1");
   Serial.printf("[selftest] %s\n", ok ? "SVE OK" : "IMA GRESAKA");
   return ok;
 }

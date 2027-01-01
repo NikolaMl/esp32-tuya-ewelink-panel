@@ -11,6 +11,7 @@ This guide goes from a new board to a working panel with your Tuya and/or eWeLin
 7. [Phone web app](#7-phone-web-app)
 8. [Home screen photos](#8-home-screen-photos)
 9. [Restoring the factory firmware](#9-restoring-the-factory-firmware)
+10. [Dahua cameras](#10-dahua-cameras)
 
 ---
 
@@ -302,3 +303,47 @@ To restore it later:
 ```
 
 `backup/` is git-ignored.
+
+---
+
+## 10. Dahua cameras
+
+The panel reads the camera or recorder directly over your home network (HTTP). The DMSS app uses
+Dahua's own cloud connection, which other devices can't use, so the panel needs the local details.
+
+1. Find the **IP address** of the camera or recorder, in DMSS under the device's network settings or in
+   your router. Reserve it in the router so it doesn't change.
+2. Recommended: in the device's own web page (`http://<its-ip>/`) create a **separate user** with
+   live-view rights only.
+3. In the web app open **Cameras**, tap **+ Camera** and enter the IP address, channel, user name and
+   password. A single camera is channel 1. On a recorder, add one entry per channel with the recorder's
+   IP; a new entry copies the previous one and uses the next channel number.
+4. Tap **Save cameras**, then **▶ Show**. The camera opens on the panel, and the phone tells you whether
+   it works.
+5. Optional: drag the camera onto the photo in the **Layout** tab.
+
+Cameras plugged into the **PoE ports of a recorder** are usually on the recorder's private network. Use
+the recorder's IP address and the channel number for them.
+
+### Sharper picture from a recorder
+
+Dahua recorders (tested: DH-XVR5108HS-I2) give snapshots only in 352×288, whatever the snapshot settings say.
+The panel can show their sub stream instead, in 704×576 and about 2 pictures per second. In the recorder's
+web page (**Camera → Encode**; the menu name differs between models) set **Sub Stream 1** of every channel to:
+
+| Setting | Value |
+|---|---|
+| Compression | **H.264**, profile **Baseline** (sometimes called H.264B) |
+| Resolution | 704×576 (D1) |
+| Frame rate | 10 |
+| I-frame interval | as low as the recorder allows (here 10) |
+| Bit rate | 512 kb/s; a higher one makes the panel slower |
+
+- This also changes the low-quality stream in DMSS: sharper, but it uses more data. The main stream, which is
+  normally the recorded one, stays the same.
+- H.265 and the Main/High profiles don't work on the panel; it then falls back to the small snapshots.
+
+A single IP camera usually gives full-size snapshots, so **HD** is sharp without any changes. For a smoother
+picture set its Sub Stream 1 to **MJPEG** or **H.264 Baseline** and use the **SD** button.
+
+Camera passwords are stored on the panel (NVS, not encrypted) and are never sent back to the phone.

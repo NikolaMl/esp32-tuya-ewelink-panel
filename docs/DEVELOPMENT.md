@@ -9,6 +9,7 @@ learned about the display, the serial debug console and the helper tools.
 - [Architecture](#architecture)
 - [Source map](#source-map)
 - [Display pipeline and flicker](#display-pipeline-and-flicker)
+- [Cameras](#cameras)
 - [Serial debug console](#serial-debug-console)
 - [Tools](#tools)
 - [Web app](#web-app)
@@ -75,23 +76,28 @@ learned about the display, the serial debug console and the helper tools.
 | `src/model/device_store.*` | Shared device state with revisions, optimistic command state |
 | `src/model/settings.*` | NVS-backed settings: Wi-Fi, cloud keys, layout, pages, disabled devices, screen timeouts, alarm PIN hash, per-boot web PIN |
 | `src/model/scenes.*` | Scenes (`/scenes.json` in LittleFS), max 16 × 32 actions |
+| `src/model/cameras.*` | Dahua camera list (NVS), max 8 |
 | `src/model/*.h` | Device models and display helpers: `switch_info`, `cover`, `sensor`, `thermostat`, `binary_sensor`, `smoke`, `alarm`, `device_group` |
 | `src/net/cloud_task.*` | Network task: Wi-Fi, NTP, polling, command queue, demo mode |
 | `src/net/tuya_client.*` | Tuya OpenAPI: token, signing, device parsing, commands, specifications, DP logs |
 | `src/net/ewelink_client.*` | eWeLink API v2: OAuth URL, code exchange, token refresh, devices, commands |
 | `src/net/https_session.*` | Keep-alive HTTPS client with the ESP-IDF CA bundle |
+| `src/net/camera_stream.*` | Camera tasks: HTTP reader and JPEG decoder (see [Cameras](#cameras)) |
+| `src/net/http_digest.*` | HTTP Digest login (MD5 / SHA-256) |
 | `src/net/web_portal.*` | Web server, PIN check and lockout, JSON API, photo upload, eWeLink OAuth endpoints |
 | `src/net/web_app_html.h` | The whole phone web app (HTML + CSS + JS) as one raw string literal |
 | `src/ui/ui.*` | Screen manager, device list (tiles by group), scene execution |
 | `src/ui/home_screen.*` | Photo home screen: pages, markers, edit mode, clock, padlock |
 | `src/ui/background.*` | Page photos: LittleFS / embedded image → PSRAM buffers, gentle flash reads |
 | `src/ui/thermo_popup.*`, `cover_popup.*` | Pop-ups over any screen |
+| `src/ui/camera_view.*` | One camera full screen, and the page with all cameras |
 | `src/ui/alarm_screen.*`, `pin_prompt.*` | Alarm hub screen and PIN keypad |
 | `src/ui/smoke_alert.*` | Full-screen smoke warning on `lv_layer_top` |
 | `src/ui/settings_screen.*` | **Settings**: Wi-Fi, Tuya, eWeLink, Devices, Alarm, Web (QR, language) |
 | `src/ui/theme.*`, `src/ui/fonts/` | Colours and TinyTTF Montserrat fonts (Serbian Latin + Cyrillic), generated with `tools/bin2c.py` |
 | `src/ui/lv_mem_psram.c` | LVGL heap in PSRAM |
 | `src/util/crypto.*` | SHA-256 / HMAC-SHA256 (hex, base64), URL encoding, random strings (mbedTLS) |
+| `src/util/h264.*` | H.264 Baseline decoder (wrapper around `lib/tinyh264`) and YUV → RGB565 with scaling |
 | `src/util/i18n.*` | Interface language and the `TR("srpski", "English")` macro |
 | `src/util/restart.*` | Delayed restart (used to apply a language change) |
 | `src/util/selftest.*` | Boot-time check of the signing code against known test vectors (`[selftest] SVE OK`) |
@@ -141,6 +147,59 @@ internal RAM then stall, including the bounce-buffer refill. The Arduino-ESP32 b
 - **Flash writes** (photo upload, saving layout or scenes, NVS) can still cause a brief glitch. This
   is accepted, because writes only happen when you change something.
 
+## Cameras
+
+Dahua cameras are read over plain HTTP on the local network (`net/camera_stream.cpp`):
+
+- **HD**: snapshots of the main stream, `/cgi-bin/snapshot.cgi?channel=N`. If the first one is narrower than
+  `CAMERA_HD_MIN_W`, the sub stream video is used instead.
+- **SD**: sub stream video, `/cgi-bin/mjpg/video.cgi?channel=N&subtype=1`, MJPEG or H.264 Baseline;
+  otherwise snapshots with `&subtype=1`.
+- If one snapshot variant fails (older models reject `subtype`), the other one is tried.
+
+**H.264 inside "MJPEG".** An XVR sends whatever codec the sub stream uses through `mjpg/video.cgi`, labelled
+`image/jpeg`. After the first two bytes of every frame it inserts JPEG comments (`FF FE`); `classify()` removes
+them and what remains is normal Annex-B. Half of the P frames are not used as a reference and are skipped.
+When the decoder falls behind, the queue is dropped and decoding continues from the next key frame, so the
+picture never lags.
+
+**Decoder speed** (`util/h264.cpp`, `lib/tinyh264`). With the library as shipped, a 45 KB key frame took
+1130 ms; now it takes about 430 ms:
+
+- `tools/make_tinyh264.py` moves the per-block functions to IRAM and their tables to DRAM (about 42 KB). Run
+  from flash, they kept missing the 16 KB instruction cache.
+- Small working structures are allocated in internal RAM, as long as 26 KB stay free.
+- The RAM for this comes from mbedTLS: its 16 KB buffers now live in PSRAM (`tlsCalloc` in `main.cpp`). Free
+  heap with both clouds connected went from about 14 KB to about 60 KB.
+
+`camera::start()` takes a list of cameras and the size of one picture, so the same code serves one camera
+full screen and the page with all cameras. Two tasks, both on core 0, are created on first use: `cam` reads
+the cameras one after another and `camdec` decodes the pictures into RGB565 buffers in PSRAM (one more buffer than
+there are pictures). The buffers are freed when the cameras close.
+
+- **Scaling** is bilinear inside each JPEG block, after the decoder's own 1/2, 1/4 or 1/8 reduction. Full
+  screen never goes below the screen width before scaling, so the picture stays sharp.
+- **The next MJPEG frame is read only after the previous one is decoded.** Reading frames that would be
+  skipped anyway loads Wi-Fi and PSRAM so much that decoding and drawing get about 3× slower: 1.5
+  instead of 4.3 fps with a 12 fps source.
+- **The decoder stays on core 0.** Core 1 is busy with LVGL and the bounce-buffer ISR; moving the
+  decoder there gave 3.0 instead of 4.3 fps. Compiling JPEGDEC with `-O3` made no real difference.
+- **A rejected login is not repeated** until the list changes, or until a camera is opened full screen at least
+  10 minutes later (`CAMERA_LOGIN_PAUSE_MS`). Cameras with the same host and account share the result: Dahua
+  locks the account after a few failures, which would also lock DMSS. Basic authentication is not supported on purpose,
+  because it sends the password in clear text.
+- Each video frame is a full-screen redraw (see [above](#1-large-redraws-over-the-photo)).
+
+Typical decode times, including drawing: 352×288 JPEG about 150 ms, 704×576 JPEG about 210–320 ms, 1080p
+about 950 ms and 2560×1440 about 1.4 s (both decoded at half size); H.264 704×576 about 480 ms on average.
+
+## Start-up without DNS
+
+The first `hostByName()` after the panel gets an IP address clears the lwIP DNS cache without taking the TCPIP
+lock (Arduino core). If SNTP is waiting for its own DNS answer at that moment, its callback runs in the wrong
+task and lwIP aborts (`Required to lock TCPIP core functionality`). With a dead DNS server this repeated after
+every restart. `startClock()` in `cloud_task.cpp` therefore does one harmless lookup before SNTP starts.
+
 ## Serial debug console
 
 The firmware reads simple commands on the USB serial port (115200 baud, one command per line). Replies
@@ -155,14 +214,14 @@ returns to the home screen and would close a pop-up before the screenshot is tak
 
 | Command | What it does |
 |---|---|
-| `s` / `s2` | Screenshot at full / half resolution. Includes the top layer (pop-ups, toasts): its visible children are moved onto the screen for the moment of the snapshot and then back, so no extra 1.5 MB ARGB buffer is needed. Sent as RLE + base64 lines `@H … @S <i> … @E`. Use `tools/screenshot.py`. |
+| `s` / `s2` | Screenshot at full / half resolution. Includes the top layer (pop-ups, toasts): its visible children are moved onto the screen for the moment of the snapshot and then back, so no extra 1.5 MB ARGB buffer is needed. If there is no memory for the copy (a camera is open), the framebuffer that is on the screen is sent instead. Sent as RLE + base64 lines `@H … @S <i> … @E`. Use `tools/screenshot.py`. |
 | `r N` | Resend chunk N of the last screenshot (used by the tool to repair lines broken by other log output) |
 
 ### Demo data (RAM only, until restart)
 
 | Command | What it does |
 |---|---|
-| `show` | **Showcase** for screenshots: replaces all devices and scenes with demo ones (lights, switches, sockets on both clouds, blinds, temperatures, thermostat, door, motion, smoke, alarm hub) and places markers on the built-in house image. Only one page is shown, with the built-in image even if a photo was uploaded. **Cloud polling stops** (results of a request already in flight are dropped), so no real device data appears on screen. Saved layout, scenes and photos are not touched; a restart brings everything back. |
+| `show` | **Showcase** for screenshots: replaces all devices and scenes with demo ones (lights, switches, sockets on both clouds, blinds, temperatures, thermostat, door, motion, smoke, alarm hub, cameras) and places markers on the built-in house image. Only one page is shown, with the built-in image even if a photo was uploaded. **Cloud polling stops** (results of a request already in flight are dropped), so no real device data appears on screen. Saved layout, scenes and photos are not touched; a restart brings everything back. |
 | `show d` | Same as `show`, but the demo smoke detector reports smoke (red warning) |
 | `d` | Demo switches (Tuya + eWeLink), demo mode on |
 | `dc` | Demo blind |
@@ -187,6 +246,7 @@ All demo commands switch on demo mode, which stops cloud polling until the next 
 | `p N` | Open **Settings** on tab N without the PIN (0 Wi-Fi, 1 Tuya, 2 eWeLink, 3 Devices, 4 Alarm, 5 Web) |
 | `th KEY` | Open the thermostat pop-up for a device key |
 | `co KEY` | Open the blind pop-up for a device key |
+| `cam N` / `cam a` / `cam x` / `cam` | Open camera N (from 0) / all cameras / close / print state, frame rate and free memory |
 | `t X Y` | Injected tap at X, Y |
 | `w X1 Y1 X2 Y2` | Injected swipe (400 ms) |
 
@@ -235,6 +295,8 @@ which includes `pyserial`.
   | `/api/bg/reset` | POST | back to the built-in photo |
   | `/api/pages` | POST | add / rename / delete pages |
   | `/api/scenes`, `/api/scenes/run` | POST | save / run scenes |
+  | `/api/cameras` | POST | save the camera list; a password that is left out keeps the saved one |
+  | `/api/cameras/show`, `/api/cameras/status` | POST, GET | open a camera on the panel / does it work |
   | `/ewelink/start`, `/ewelink/login`, `/ewelink/callback` | GET | eWeLink OAuth flow |
 
 - Items in `/api/state` have a type `t`:
@@ -250,6 +312,7 @@ which includes `pyserial`.
   | `t` | thermostat |
   | `v` | door |
   | `m` | motion |
+  | `k` | camera |
 
   Each item also has a source `c`: `t` Tuya, `e` eWeLink, `p` panel.
 
@@ -278,6 +341,7 @@ lv_label_set_text(title, TR("Podešavanja", "Settings"));
 |---|---|
 | NVS namespace `settings` | Wi-Fi, Tuya/eWeLink keys, layout positions, pages, disabled devices, screen timeouts, alarm PIN (salt + SHA-256), interface language (`lang`) |
 | RTC memory (survives a software restart only) | The current web PIN, so the phone stays logged in when the panel restarts to change language |
+| NVS namespace `cameras` | Camera list, including passwords (not encrypted) |
 | NVS namespace `ewelink` | eWeLink access/refresh token, region, expiry |
 | LittleFS (`spiffs` partition, ~10.9 MB) | `/bg.rgb565`, `/bg1.rgb565` … (768,000 B each), `/scenes.json` |
 | Firmware | `assets/background.rgb565` (built-in first-page photo), Montserrat TTF |

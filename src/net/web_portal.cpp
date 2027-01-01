@@ -9,9 +9,11 @@
 #include <atomic>
 
 #include "config.h"
+#include "model/cameras.h"
 #include "model/device_store.h"
 #include "model/scenes.h"
 #include "model/settings.h"
+#include "net/camera_stream.h"
 #include "net/ewelink_client.h"
 #include "net/web_app_html.h"
 #include "ui/background.h"
@@ -308,6 +310,19 @@ static void handleState() {
       j["o"] = x.op;
     }
   }
+  // Kamere: stavke za raspored i lista za uređivanje (lozinka se ne šalje, samo da li postoji)
+  JsonArray camArr = d["cams"].to<JsonArray>();
+  for (const cameras::Camera& c : cameras::all()) {
+    item(items, cameras::keyFor(c.id), c.name, "k", true)["c"] = "p";
+    JsonObject o = camArr.add<JsonObject>();
+    o["id"] = c.id;
+    o["n"] = c.name;
+    o["h"] = c.host;
+    o["p"] = c.port;
+    o["c"] = c.channel;
+    o["u"] = c.user;
+    o["w"] = c.pass.length() > 0;
+  }
   for (const SmokeInfo& x : g_store.smokes()) {
     JsonObject o = item(items, x.key(), x.name, "d", x.online);
     o["v"] = smokeStateText(x);
@@ -546,6 +561,87 @@ static void handleSceneRun() {
   sendOk();
 }
 
+// "http://192.168.1.10:80/..." -> "192.168.1.10"; "" = neispravna adresa
+static String cleanHost(String h) {
+  h.trim();
+  const int s = h.indexOf("://");
+  if (s >= 0) h = h.substring(s + 3);
+  for (const char c : {'/', ':'}) {
+    const int i = h.indexOf(c);
+    if (i >= 0) h = h.substring(0, i);
+  }
+  for (size_t i = 0; i < h.length(); i++)
+    if (!isalnum(static_cast<unsigned char>(h[i])) && h[i] != '.' && h[i] != '-' && h[i] != '_') return String();
+  return h.length() <= 64 ? h : String();
+}
+
+// Kamere: {cams:[{id?, n, h, p, c, u, w?}]} = zameni sve; bez "w" ostaje sačuvana lozinka
+static void handleCameras() {
+  if (!apiPin()) return;
+  JsonDocument b;
+  if (!readBody(b)) return;
+  const std::vector<cameras::Camera> old = cameras::all();
+  std::vector<cameras::Camera> list;
+  for (JsonObject o : b["cams"].as<JsonArray>()) {
+    if (list.size() >= cameras::MAX_CAMERAS) break;
+    cameras::Camera c;
+    c.id = o["id"] | "";
+    for (const cameras::Camera& x : old)
+      if (x.id == c.id) c.pass = x.pass;
+    if (c.id.isEmpty() || c.id.length() > 12) c.id = crypto::randomAlnum(6);
+    c.name = String(o["n"] | "").substring(0, 32);
+    c.name.trim();
+    if (c.name.isEmpty()) c.name = TR("Kamera", "Camera");
+    c.host = cleanHost(o["h"] | "");
+    if (c.host.isEmpty())
+      return s_server.send(400, "text/plain; charset=utf-8", c.name + TR(": unesi IP adresu kamere ili snimača", ": enter the IP address of the camera or recorder"));
+    c.port = constrain(o["p"] | 80, 1, 65535);
+    c.channel = constrain(o["c"] | 1, 1, 128);
+    c.user = String(o["u"] | "").substring(0, 64);
+    const String w = o["w"] | "";
+    if (w.length()) c.pass = w.substring(0, 64);
+    list.push_back(c);
+  }
+  if (!cameras::save(list)) return s_server.send(500, "text/plain; charset=utf-8", TR("Kamere nisu sačuvane", "Cameras not saved"));
+  // Oznake obrisanih kamera nestaju i sa slike
+  std::vector<settings::Position> pos = settings::positions();
+  const size_t before = pos.size();
+  pos.erase(std::remove_if(pos.begin(), pos.end(), [&](const settings::Position& p) {
+              if (!cameras::isCameraKey(p.key)) return false;
+              for (const cameras::Camera& c : list)
+                if (c.id == cameras::idOf(p.key)) return false;
+              return true;
+            }),
+            pos.end());
+  if (pos.size() != before) settings::replacePositions(pos);
+  settings::touchUi();
+  Serial.printf("[web] kamere: %u\n", (unsigned)list.size());
+  sendOk();
+}
+
+static void handleCameraShow() {
+  if (!apiPin()) return;
+  JsonDocument b;
+  if (!readBody(b)) return;
+  cameras::Camera c;
+  if (!cameras::find(b["id"] | "", c)) return s_server.send(404, "text/plain; charset=utf-8", TR("Nema te kamere", "No such camera"));
+  cameras::requestShow(c.id);  // otvara UI task
+  sendOk();
+}
+
+// Da telefon posle „Prikaži na panelu“ javi da li kamera radi ili šta nije u redu
+static void handleCameraStatus() {
+  if (!apiPin()) return;
+  const camera::Status st = camera::status();
+  JsonDocument d;
+  d["state"] = st.state == camera::State::Playing ? "ok" : st.state == camera::State::Error ? "error" : st.state == camera::State::Connecting ? "connecting" : "idle";
+  d["msg"] = st.error;
+  d["video"] = st.video;
+  d["w"] = st.w;
+  d["h"] = st.h;
+  sendJson(d);
+}
+
 // Delovi početnog ekrana: {op:"add", name} | {op:"del", i} | {op:"names", names:[...]}
 static void handlePages() {
   if (!apiPin()) return;
@@ -683,6 +779,9 @@ static void task(void*) {
   s_server.on("/api/pages", HTTP_POST, handlePages);
   s_server.on("/api/scenes", HTTP_POST, handleScenes);
   s_server.on("/api/scenes/run", HTTP_POST, handleSceneRun);
+  s_server.on("/api/cameras", HTTP_POST, handleCameras);
+  s_server.on("/api/cameras/show", HTTP_POST, handleCameraShow);
+  s_server.on("/api/cameras/status", HTTP_GET, handleCameraStatus);
   s_server.on("/api/lang", HTTP_POST, handleLang);
   s_server.on("/ewelink/start", HTTP_GET, handleStart);
   s_server.on("/ewelink/login", HTTP_GET, handleLogin);

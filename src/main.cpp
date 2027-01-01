@@ -4,7 +4,9 @@
 #include <Arduino.h>
 #include <esp_app_desc.h>
 #include <esp_core_dump.h>
+#include <esp_heap_caps.h>
 #include <lvgl.h>
+#include <mbedtls/platform.h>
 
 #include "board/display.h"
 #include "board/touch_gt911.h"
@@ -14,9 +16,11 @@
 #include "model/settings.h"
 #include "net/cloud_task.h"
 #include "net/web_portal.h"
+#include "model/cameras.h"
 #include "model/scenes.h"
 #include "ui/alarm_screen.h"
 #include "ui/background.h"
+#include "ui/camera_view.h"
 #include "ui/smoke_alert.h"
 #include "ui/settings_screen.h"
 #include "ui/ui.h"
@@ -63,8 +67,8 @@ static void touchRead(lv_indev_t*, lv_indev_data_t* data) {
 }
 
 static void updateScreenPower() {
-  // Alarm, izlazno kašnjenje ili dim: ekran pun sjaj, bez gašenja (dodir tada odmah radi)
-  if (alarm_ui::wantsAwake() || smoke_alert::wantsAwake()) {
+  // Alarm, izlazno kašnjenje, dim ili otvorena kamera (sama se zatvara posle 2 min): ekran pun sjaj, bez gašenja (dodir tada odmah radi)
+  if (alarm_ui::wantsAwake() || smoke_alert::wantsAwake() || camera_ui::wantsAwake()) {
     s_lastTouch = millis();
     if (s_screen != ScreenState::Awake) {
       s_screen = ScreenState::Awake;
@@ -129,7 +133,17 @@ static void logBootDiagnostics() {
 
 // ---------------------------------------------------------------- start
 
+// TLS veza (Tuya, eWeLink) drži dva bafera od po 16 KB. U internom RAM-u bi dve veze ostavile samo ~14 KB
+// slobodno, pa sve veće od 1 KB ide u PSRAM; sitno (brojevi za računanje ključeva) ostaje u internom.
+static void* tlsCalloc(size_t n, size_t size) {
+  void* p = nullptr;
+  if (n * size > 1024) p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+
 void setup() {
+  mbedtls_platform_set_calloc_free(tlsCalloc, heap_caps_free);  // pre prve TLS veze
   Serial.begin(115200);
   delay(200);
   Serial.println();
@@ -141,6 +155,7 @@ void setup() {
   g_store.begin();
   settings::begin();
   if (background::fsReady()) scenes::begin();
+  cameras::begin();
   selftest::run();
 
   if (!display::begin()) {
@@ -157,6 +172,7 @@ void setup() {
   lv_timer_handler();  // prvi kadar pre paljenja pozadinskog svetla
   display::setBacklight(BACKLIGHT_FULL);
   s_lastTouch = millis();
+  delay(BACKLIGHT_FADE_MS + 100);  // Wi-Fi pali tek kad je svetlo upaljeno: dva udara struje ne idu zajedno
 
   cloud::begin();
   portal::begin();

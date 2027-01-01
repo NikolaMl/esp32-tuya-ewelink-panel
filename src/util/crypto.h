@@ -6,6 +6,9 @@ namespace crypto {
 // SHA-256 kao hex string (mala slova)
 String sha256Hex(const String& data);
 
+// MD5 kao hex string (samo za HTTP Digest prijavu na kamere)
+String md5Hex(const String& data);
+
 // HMAC-SHA256: sirovih 32 bajta
 void hmacSha256(const String& key, const String& data, uint8_t out[32]);
 

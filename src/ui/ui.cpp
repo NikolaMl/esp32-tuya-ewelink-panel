@@ -8,11 +8,13 @@
 #include <vector>
 
 #include "config.h"
+#include "model/cameras.h"
 #include "model/device_store.h"
 #include "model/scenes.h"
 #include "model/settings.h"
 #include "net/cloud_task.h"
 #include "ui/alarm_screen.h"
+#include "ui/camera_view.h"
 #include "ui/cover_popup.h"
 #include "ui/home_screen.h"
 #include "ui/pin_prompt.h"
@@ -98,6 +100,14 @@ struct SceneTile {
 };
 static std::vector<SceneTile> s_sceneTiles;
 static uint32_t s_seenScenes = 0;
+
+// Kamera: dodir otvara sliku uživo
+struct CameraTile {
+  String id;
+  lv_obj_t* name;
+};
+static std::vector<CameraTile> s_cameraTiles;
+static uint32_t s_seenCams = 0;
 
 // Detektor dima: samo prikaz stanja (crvena pločica kad javlja dim)
 struct SmokeTile {
@@ -714,6 +724,46 @@ static void applySceneTile(SceneTile& t, const scenes::Scene& sc) {
   setText(t.note, note.c_str());
 }
 
+// ---------------------------------------------------------------- kamera
+
+static CameraTile makeCameraTile(const cameras::Camera& c) {
+  CameraTile t;
+  t.id = c.id;
+  lv_obj_t* o = lv_obj_create(s_grid);
+  lv_obj_remove_style_all(o);
+  lv_obj_set_size(o, TILE_W, TILE_H);
+  lv_obj_set_style_radius(o, 20, 0);
+  lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(o, C_CARD, 0);
+  lv_obj_set_style_pad_all(o, 14, 0);
+  lv_obj_set_style_border_color(o, lv_color_white(), LV_STATE_PRESSED);
+  lv_obj_set_style_border_width(o, 3, LV_STATE_PRESSED);
+  lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  char* id = strdup(c.id.c_str());
+  lv_obj_add_event_cb(o, [](lv_event_t* e) { camera_ui::open(static_cast<const char*>(lv_event_get_user_data(e))); },
+                      LV_EVENT_CLICKED, id);
+  lv_obj_add_event_cb(o, [](lv_event_t* e) { free(lv_event_get_user_data(e)); }, LV_EVENT_DELETE, id);
+  lv_obj_t* icon = lv_label_create(o);
+  lv_obj_set_style_text_font(icon, &lv_font_montserrat_40, 0);
+  lv_obj_set_style_text_color(icon, lv_color_hex(0x8EC5FF), 0);
+  lv_label_set_text(icon, LV_SYMBOL_EYE_OPEN);
+  lv_obj_align(icon, LV_ALIGN_TOP_LEFT, 0, 0);
+  lv_obj_t* note = lv_label_create(o);
+  lv_obj_set_style_text_font(note, F_SMALL, 0);
+  lv_obj_set_style_text_color(note, C_MUTED, 0);
+  lv_label_set_text(note, TR("Kamera", "Camera"));
+  lv_obj_align(note, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+  t.name = lv_label_create(o);
+  lv_obj_set_style_text_font(t.name, F_NAME, 0);
+  lv_obj_set_style_text_color(t.name, C_TEXT, 0);
+  lv_obj_set_width(t.name, TILE_W - 28);
+  lv_label_set_long_mode(t.name, LV_LABEL_LONG_DOT);
+  lv_obj_set_style_max_height(t.name, 2 * lv_font_get_line_height(F_NAME) + 2, 0);
+  lv_obj_align(t.name, LV_ALIGN_BOTTOM_LEFT, 0, -24);
+  return t;
+}
+
 // ---------------------------------------------------------------- detektor dima
 
 static SmokeTile makeSmokeTile(const SmokeInfo& x) {
@@ -1019,6 +1069,11 @@ static void sync() {
                            [](const scenes::Scene& s) { return settings::isHidden(scenes::keyFor(s.id)); }),
             scs.end());
 
+  std::vector<cameras::Camera> cams = cameras::all();
+  cams.erase(std::remove_if(cams.begin(), cams.end(),
+                            [](const cameras::Camera& c) { return settings::isHidden(cameras::keyFor(c.id)); }),
+             cams.end());
+
   // Prekidači po grupama (u grupi po imenu, kao u store-u)
   static const DeviceGroup BEFORE_COVERS[] = {DeviceGroup::Lights, DeviceGroup::Switches, DeviceGroup::Sockets};
   static const DeviceGroup AFTER_COVERS[] = {DeviceGroup::Climate, DeviceGroup::Security, DeviceGroup::Other};
@@ -1029,11 +1084,12 @@ static void sync() {
     return v;
   };
 
-  // Redosled sekcija: Alarm, Temperatura, Svetla, Prekidači, Utičnice, Roletne, Klima, Sigurnost, Ostalo
+  // Redosled sekcija: Alarm, Scene, Kamere, Temperatura, Svetla, Prekidači, Utičnice, Roletne, Klima, Sigurnost, Ostalo
   std::vector<SwitchState> items;  // prekidači redom kojim su u mreži (indeks = s_tiles)
   String sig;
   for (const AlarmState& a : alarms) sig += "a" + a.deviceId + ";";
   for (const scenes::Scene& s : scs) sig += "x" + s.id + ";";
+  for (const cameras::Camera& c : cams) sig += "k" + c.id + ";";
   for (const SensorInfo& x : sensors) sig += "s" + x.deviceId + ";";
   for (DeviceGroup g : BEFORE_COVERS)
     for (const SwitchState& s : ofGroup(g)) {
@@ -1061,11 +1117,14 @@ static void sync() {
     s_thermoTiles.clear();
     s_binaryTiles.clear();
     s_sceneTiles.clear();
+    s_cameraTiles.clear();
     s_tiles.reserve(items.size());
     if (!alarms.empty()) sectionHeader("Alarm", alarms.size());
     for (const AlarmState& a : alarms) s_alarmTiles.push_back(makeAlarmTile(a));
     if (!scs.empty()) sectionHeader(TR("Scene", "Scenes"), scs.size());
     for (const scenes::Scene& s : scs) s_sceneTiles.push_back(makeSceneTile(s));
+    if (!cams.empty()) sectionHeader(TR("Kamere", "Cameras"), cams.size());
+    for (const cameras::Camera& c : cams) s_cameraTiles.push_back(makeCameraTile(c));
     if (!sensors.empty()) sectionHeader(TR("Temperatura", "Temperature"), sensors.size());
     for (const SensorInfo& x : sensors) s_sensorTiles.push_back(makeSensorTile(x));
     // Sekcija prekidača jedne grupe; u "Klima" prvo idu termostati, u "Sigurnost" detektori dima
@@ -1099,6 +1158,7 @@ static void sync() {
   for (size_t i = 0; i < thermos.size(); i++) applyThermoTile(s_thermoTiles[i], thermos[i]);
   for (size_t i = 0; i < bins.size(); i++) applyBinaryTile(s_binaryTiles[i], bins[i]);
   for (size_t i = 0; i < scs.size(); i++) applySceneTile(s_sceneTiles[i], scs[i]);
+  for (size_t i = 0; i < cams.size(); i++) setText(s_cameraTiles[i].name, cams[i].name.c_str());
   int onCount = 0, lighting = 0;
   for (size_t i = 0; i < items.size(); i++) {
     applyTile(s_tiles[i], items[i]);
@@ -1108,7 +1168,7 @@ static void sync() {
   }
 
   const String msg = alarms.empty() && sensors.empty() && covers.empty() && smokes.empty() && thermos.empty() &&
-                             bins.empty()
+                             bins.empty() && cams.empty()
                         ? statusMessage(items, total - items.size())
                         : String();
   if (msg.length()) setText(s_message, msg.c_str());
@@ -1162,6 +1222,7 @@ void begin(lv_display_t* disp) {
   pin_prompt::build();
   cover_ui::build();
   thermo_ui::build();
+  camera_ui::build();
   smoke_alert::build();  // posle ostalih prozorčića, da bude iznad njih
   // Prvo pokretanje: bez Wi-Fi mreže odmah otvori podešavanja
   if (settings::get().wifiSsid.isEmpty()) settings_ui::open(0);
@@ -1171,7 +1232,9 @@ void begin(lv_display_t* disp) {
 void update() {
   const uint32_t rev = g_store.revision();
   const uint32_t hid = settings::hiddenRevision();
-  if (rev != s_seenRevision || hid != s_seenHidden || scenes::revision() != s_seenScenes) {
+  if (rev != s_seenRevision || hid != s_seenHidden || scenes::revision() != s_seenScenes ||
+      cameras::revision() != s_seenCams) {
+    s_seenCams = cameras::revision();
     s_seenScenes = scenes::revision();
     s_seenRevision = rev;
     s_seenHidden = hid;
@@ -1183,9 +1246,15 @@ void update() {
   pin_prompt::update();
   cover_ui::update();
   thermo_ui::update();
+  camera_ui::update();
   smoke_alert::update();
   const String run = scenes::takeRunRequest();  // pokrenuto sa telefona
   if (run.length()) runScene(run);
+  const String show = cameras::takeShowRequest();  // „Prikaži na panelu“ sa telefona
+  if (show.length()) {
+    lv_display_trigger_activity(nullptr);
+    camera_ui::open(show);
+  }
   // Lista se sama vraća na početni ekran posle minuta bez dodira
   if (lv_screen_active() == s_scr && lv_display_get_inactive_time(nullptr) > 60000) lv_screen_load(s_home);
   // Odbrojavanje izlaznog kašnjenja na pločici (store se ne menja svake sekunde)
@@ -1211,6 +1280,7 @@ void goHome() {
   home_ui::setPage(0);  // posle gašenja ekrana uvek prvi deo
   cover_ui::close();
   thermo_ui::close();
+  camera_ui::closeAll();
   if (settings_ui::isOpen()) settings_ui::close();
   if (alarm_ui::isOpen()) alarm_ui::close();
   if (lv_screen_active() != s_home) lv_screen_load(s_home);

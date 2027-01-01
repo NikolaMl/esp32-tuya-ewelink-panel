@@ -27,6 +27,13 @@ String sha256Hex(const String& data) {
   return toHex(out, sizeof(out), false);
 }
 
+String md5Hex(const String& data) {
+  uint8_t out[16];
+  const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_MD5);
+  mbedtls_md(info, reinterpret_cast<const uint8_t*>(data.c_str()), data.length(), out);
+  return toHex(out, sizeof(out), false);
+}
+
 void hmacSha256(const String& key, const String& data, uint8_t out[32]) {
   const mbedtls_md_info_t* info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
   mbedtls_md_hmac(info, reinterpret_cast<const uint8_t*>(key.c_str()), key.length(),
