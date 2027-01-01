@@ -147,10 +147,18 @@ std::vector<WifiNetwork> scanResults() {
 // ---------------------------------------------------------------- interno (mrežni task)
 
 static bool isActive() { return millis() - s_lastActivity < ACTIVE_WINDOW_MS; }
-// Vreme za potpisivanje (Tuya) i prvi HTTPS. Posle softverskog restarta sat je već tačan, ali SNTP
-// tek čeka DNS odgovor; HTTPClient tada zove hostByName -> dns_clear_cache() bez TCPIP zaključavanja
-// (Arduino jezgro), što pozove SNTP DNS callback u ovom tasku i obori panel (assert u udp_new).
-// Zato se čeka stvarna SNTP sinhronizacija; ako NTP ne prolazi (blokiran), posle 20 s važi i sat.
+
+// Prvi hostByName() posle dobijanja IP adrese briše DNS keš (Arduino jezgro), i to bez TCPIP zaključavanja.
+// Ako SNTP tada čeka DNS odgovor, njegov callback se izvrši u ovom tasku i obori panel (assert u udp_new);
+// dok DNS ne radi, to bi se ponavljalo posle svakog restarta. Zato se keš obriše pre nego što SNTP krene.
+static void startClock() {
+  IPAddress ip;
+  WiFi.hostByName("localhost", ip);
+  configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
+}
+
+// Vreme za potpisivanje (Tuya) i prvi HTTPS. Posle softverskog restarta sat je već tačan, ali se ipak čeka
+// prava sinhronizacija; ako NTP ne prolazi (blokiran), posle 20 s važi i sat.
 static std::atomic<bool> s_sntpDone{false};
 static uint32_t s_wifiUpAt = 0;  // millis() kad je Wi-Fi povezan (0 = nije)
 static bool timeSynced() {
@@ -460,8 +468,10 @@ static void task(void*) {
   WiFi.setAutoReconnect(true);
   WiFi.setSleep(false);  // brži odziv komandi
   sntp_set_time_sync_notification_cb([](struct timeval*) { s_sntpDone = true; });
-  configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
+  setenv("TZ", TIMEZONE, 1);  // sat posle softverskog restarta važi i pre NTP-a
+  tzset();
 
+  bool clockStarted = false;
   bool timeLogged = false;
   bool wasActive = false;
   for (;;) {
@@ -469,6 +479,10 @@ static void task(void*) {
     if (s_scanRequested) doScan();
 
     const bool up = WiFi.status() == WL_CONNECTED;
+    if (up && !clockStarted) {
+      clockStarted = true;
+      startClock();
+    }
     if (!up) s_wifiUpAt = 0;
     else if (!s_wifiUpAt) s_wifiUpAt = millis() | 1;
     g_store.setWifi(up, up ? WiFi.localIP().toString() : String());
