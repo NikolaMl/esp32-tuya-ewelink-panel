@@ -83,7 +83,8 @@ void deletePage(uint8_t page);              // briše oznake tog dela, kasniji d
 // Ekran (menja se sa telefona; početne vrednosti iz config.h)
 struct ScreenCfg {
   uint16_t dimSec;   // zatamni posle (s)
-  uint16_t offSec;   // ugasi posle (s), 0 = nikad
+  uint16_t offSec;   // sat / ugašen ekran posle (s), 0 = nikad
+  bool clock;        // true = sat preko celog ekrana, false = ugašen ekran
 };
 ScreenCfg screen();
 void setScreen(const ScreenCfg& c);

@@ -38,9 +38,13 @@
 // ---------------------------------------------------------------- Pozadinsko svetlo
 #define BACKLIGHT_FULL        255   // 0..255
 #define BACKLIGHT_DIM         25    // jačina kad je ekran "u mirovanju"
+#define BACKLIGHT_CLOCK       110   // sat preko celog ekrana, danju…
+#define BACKLIGHT_CLOCK_NIGHT 10    // …i noću, da ne svetli po sobi
+#define CLOCK_NIGHT_FROM      22    // noć: od 22 h…
+#define CLOCK_NIGHT_TO        7     // …do 7 h
 #define BACKLIGHT_FADE_MS     400   // paljenje je postepeno, da napajanje ne dobije udar struje
 #define SCREEN_DIM_AFTER_MS   (15UL * 1000)       // zatamni posle 15 s bez dodira (upozorenje)
-#define SCREEN_OFF_AFTER_MS   (20UL * 1000)       // ugasi posle 20 s (0 = nikad); dodir ga pali
+#define SCREEN_OFF_AFTER_MS   (20UL * 1000)       // posle 20 s sat ili ugašen ekran (0 = nikad); dodir ga budi
 // Dok su otvorena podešavanja (kucanje ključeva, QR za eWeLink) rok je duži
 #define SETTINGS_DIM_AFTER_MS (110UL * 1000)
 #define SETTINGS_OFF_AFTER_MS (120UL * 1000)

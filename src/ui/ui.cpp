@@ -15,9 +15,11 @@
 #include "net/cloud_task.h"
 #include "ui/alarm_screen.h"
 #include "ui/camera_view.h"
+#include "ui/clock_screen.h"
 #include "ui/cover_popup.h"
 #include "ui/home_screen.h"
 #include "ui/pin_prompt.h"
+#include "ui/scenes_popup.h"
 #include "ui/settings_screen.h"
 #include "ui/smoke_alert.h"
 #include "ui/thermo_popup.h"
@@ -1222,7 +1224,9 @@ void begin(lv_display_t* disp) {
   pin_prompt::build();
   cover_ui::build();
   thermo_ui::build();
+  scenes_ui::build();
   camera_ui::build();
+  clock_ui::build();
   smoke_alert::build();  // posle ostalih prozorčića, da bude iznad njih
   // Prvo pokretanje: bez Wi-Fi mreže odmah otvori podešavanja
   if (settings::get().wifiSsid.isEmpty()) settings_ui::open(0);
@@ -1246,13 +1250,16 @@ void update() {
   pin_prompt::update();
   cover_ui::update();
   thermo_ui::update();
+  scenes_ui::update();
   camera_ui::update();
   smoke_alert::update();
+  clock_ui::update();
   const String run = scenes::takeRunRequest();  // pokrenuto sa telefona
   if (run.length()) runScene(run);
   const String show = cameras::takeShowRequest();  // „Prikaži na panelu“ sa telefona
   if (show.length()) {
     lv_display_trigger_activity(nullptr);
+    clock_ui::hide();  // inače bi se iz kamere vratio na sat
     camera_ui::open(show);
   }
   // Lista se sama vraća na početni ekran posle minuta bez dodira
@@ -1280,6 +1287,7 @@ void goHome() {
   home_ui::setPage(0);  // posle gašenja ekrana uvek prvi deo
   cover_ui::close();
   thermo_ui::close();
+  scenes_ui::close();
   camera_ui::closeAll();
   if (settings_ui::isOpen()) settings_ui::close();
   if (alarm_ui::isOpen()) alarm_ui::close();

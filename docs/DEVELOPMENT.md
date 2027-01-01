@@ -89,8 +89,9 @@ learned about the display, the serial debug console and the helper tools.
 | `src/ui/ui.*` | Screen manager, device list (tiles by group), scene execution |
 | `src/ui/home_screen.*` | Photo home screen: pages, markers, edit mode, clock, padlock |
 | `src/ui/background.*` | Page photos: LittleFS / embedded image → PSRAM buffers, gentle flash reads |
-| `src/ui/thermo_popup.*`, `cover_popup.*` | Pop-ups over any screen |
+| `src/ui/thermo_popup.*`, `cover_popup.*`, `scenes_popup.*` | Pop-ups over any screen: thermostat, blind, all scenes |
 | `src/ui/camera_view.*` | One camera full screen, and the page with all cameras |
+| `src/ui/clock_screen.*` | Full-screen clock shown when the panel is not in use (brightness and night hours: `BACKLIGHT_CLOCK*`, `CLOCK_NIGHT_*` in `config.h`) |
 | `src/ui/alarm_screen.*`, `pin_prompt.*` | Alarm hub screen and PIN keypad |
 | `src/ui/smoke_alert.*` | Full-screen smoke warning on `lv_layer_top` |
 | `src/ui/settings_screen.*` | **Settings**: Wi-Fi, Tuya, eWeLink, Devices, Alarm, Web (QR, language) |
@@ -225,8 +226,8 @@ start with `@OK` / `@ERR`. The commands are meant for development and screenshot
 **only in RAM** and are gone after a restart; saved settings, layout, scenes and photos are not
 changed.
 
-Every command except `s`/`s2` counts as a touch: the screen wakes up and does not turn off (turning off
-returns to the home screen and would close a pop-up before the screenshot is taken).
+Every command except `s`/`s2` and `clk` counts as a touch: it wakes the panel and restarts the timeout (the
+clock returns the panel to the home screen and would close a pop-up before the screenshot is taken).
 
 ### Screenshots
 
@@ -244,6 +245,7 @@ returns to the home screen and would close a pop-up before the screenshot is tak
 | `d` | Demo switches (Tuya + eWeLink), demo mode on |
 | `dc` | Demo blind |
 | `ds` / `ds0` | Demo smoke detector with smoke / OK |
+| `dsc N` | N demo scenes (0–16) instead of the saved ones, to check the scenes pop-up |
 | `dt` | Demo thermostat, door and motion sensor, placed on the current page |
 | `dv` / `dm` | Toggle the demo door / motion state |
 
@@ -259,6 +261,7 @@ All demo commands switch on demo mode, which stops cloud polling until the next 
 | `e` | Home screen edit mode |
 | `al KEY` | Open the alarm screen for alarm hub KEY (e.g. `al demo-a1` after `show`) |
 | `lang en` / `lang sr` | Save the interface language and restart (same as the selector in settings) |
+| `clk` | Show the clock (or turn the screen off, depending on the setting) right away, without waiting for the timeout |
 | `rst` | Restart the panel the same way a language change does (web PIN is kept) |
 | `m` | Close settings / back to the main screen |
 | `p N` | Open **Settings** on tab N without the PIN (0 Wi-Fi, 1 Tuya, 2 eWeLink, 3 Devices, 4 Alarm, 5 Web) |

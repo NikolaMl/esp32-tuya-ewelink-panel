@@ -109,6 +109,7 @@ void begin() {
   }
   s_screen.dimSec = p.isKey("dimSec") ? p.getUShort("dimSec") : SCREEN_DIM_AFTER_MS / 1000;
   s_screen.offSec = p.isKey("offSec") ? p.getUShort("offSec") : SCREEN_OFF_AFTER_MS / 1000;
+  s_screen.clock = p.isKey("clock") ? p.getBool("clock") : true;
   s_pinHash = readKey(p, "alarmPinH", "");
   s_pinSalt = readKey(p, "alarmPinS", "");
   const String pages = readKey(p, "pageNames", "");
@@ -371,6 +372,7 @@ void setScreen(const ScreenCfg& c) {
   p.begin(NS, false);
   p.putUShort("dimSec", c.dimSec);
   p.putUShort("offSec", c.offSec);
+  p.putBool("clock", c.clock);
   p.end();
   s_uiRev++;
 }

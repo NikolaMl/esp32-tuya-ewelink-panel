@@ -29,6 +29,7 @@
 #include "util/crypto.h"
 #include "util/restart.h"
 
+void consoleIdle();  // main.cpp: sat / ugašen ekran odmah
 void consoleWake();  // main.cpp: komanda iz konzole = dodir (ekran ostaje upaljen)
 
 namespace debug {
@@ -522,6 +523,18 @@ static void handle(const String& cmd) {
     }
     Serial.printf("@OK cam %u kom, PSRAM %u KB, heap %u KB\n", (unsigned)v.size(), (unsigned)(ESP.getFreePsram() / 1024),
                   (unsigned)(ESP.getFreeHeap() / 1024));
+  } else if (cmd == "clk") {
+    consoleIdle();
+    Serial.println("@OK clk");
+  } else if (cmd.startsWith("dsc ")) {  // "dsc N": N demo scena samo u RAM-u (0 = prazan spisak)
+    std::vector<scenes::Scene> v(constrain(cmd.substring(4).toInt(), 0, (long)scenes::MAX_SCENES));
+    for (size_t i = 0; i < v.size(); i++) {
+      v[i].id = "demo" + String(i + 1);
+      v[i].name = i % 3 == 1 ? String("Scena sa vrlo dugačkim imenom ") + String(i + 1) : "Scena " + String(i + 1);
+      for (size_t k = 0; k <= i; k++) v[i].actions.push_back({"demo-l1", "off"});
+    }
+    scenes::setDemo(v);
+    Serial.printf("@OK dsc %u\n", (unsigned)v.size());
   } else if (cmd == "dt") {
     demoNew();
   } else if (cmd == "dv") {

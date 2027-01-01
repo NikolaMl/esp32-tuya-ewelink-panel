@@ -14,6 +14,8 @@ extern lv_font_t* F_BODY;   // 20 px
 extern lv_font_t* F_NAME;   // 22 px
 extern lv_font_t* F_TITLE;  // 30 px
 extern lv_font_t* F_HUGE;   // 52 px, temperatura
+extern lv_font_t* F_DATE;   // 40 px, datum ispod velikog sata
+extern lv_font_t* F_CLOCK;  // 260 px, sat preko celog ekrana (samo cifre i dvotačka)
 
 void init(lv_display_t* disp);
 

@@ -235,6 +235,7 @@ static void handleState() {
   JsonObject so = d["screen"].to<JsonObject>();
   so["dimSec"] = sc.dimSec;
   so["offSec"] = sc.offSec;
+  so["clock"] = sc.clock;
   // Tajni ključevi se nikad ne šalju nazad — samo da li su sačuvani
   JsonObject co = d["cfg"].to<JsonObject>();
   co["tuyaEp"] = st.tuyaEndpoint;
@@ -396,6 +397,7 @@ static void handleScreen() {
   settings::ScreenCfg c;
   c.dimSec = constrain(b["dimSec"] | 15, 5, 3600);
   c.offSec = constrain(b["offSec"] | 20, 0, 36000);
+  c.clock = b["clock"] | settings::screen().clock;
   settings::setScreen(c);
   sendOk();
 }

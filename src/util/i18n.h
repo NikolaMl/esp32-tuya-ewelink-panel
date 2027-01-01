@@ -1,5 +1,7 @@
 #pragma once
+#include <Arduino.h>
 #include <stdint.h>
+#include <time.h>
 
 // Jezik interfejsa (panel i web aplikacija): srpski (latinica) ili engleski.
 // Ekrani se prave jednom pri pokretanju, pa se promena jezika primenjuje restartom panela
@@ -18,6 +20,7 @@ inline const char* tr(const char* sr, const char* en_) { return en() ? en_ : sr;
 inline char decimalSep() { return en() ? '.' : ','; }  // 21,5° (sr) / 21.5° (en)
 
 const char* code(Lang l);                  // "en" / "sr"
+String longDate(const struct tm& t);        // "Nedelja, 23. novembar" / "Sunday, November 23"
 bool parse(const char* code, Lang& out);   // "en" / "sr" -> Lang (false = nepoznat)
 
 }  // namespace i18n

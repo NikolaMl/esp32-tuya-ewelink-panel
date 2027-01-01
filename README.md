@@ -62,6 +62,7 @@ else is set up from your phone: scan a QR code on the panel and a small web app 
 | ![Blind](docs/images/panel-cover.png)<br>Blind / cover pop-up | ![Smoke alert](docs/images/panel-smoke.png)<br>Smoke alarm warning |
 | ![Settings](docs/images/panel-settings.png)<br>**Settings → Devices**: enable or disable devices | ![Alarm](docs/images/panel-alarm.png)<br>Alarm hub screen with the PIN keypad |
 | ![Cameras](docs/images/panel-cameras.png)<br>All cameras on one page (demo pictures) | ![Camera](docs/images/panel-camera.png)<br>Camera, full screen (demo picture) |
+| ![Scenes](docs/images/panel-scenes.png)<br>All scenes (**▶** button at the top right) | |
 
 ### Phone web app
 
@@ -132,6 +133,7 @@ The full step-by-step guide is in **[docs/SETUP.md](docs/SETUP.md)**.
 | Clock and date (top left) | Local time from NTP. The time zone is `TIMEZONE` in `config.h` (default: Central European Time). |
 | Wi-Fi icon (top right) | Red when Wi-Fi is not connected. |
 | Padlock (top right) | Alarm state: open = disarmed, closed = armed. Tap it to open the alarm screen. |
+| **▶** button | Opens all **scenes**; tap one to run it. |
 | List button | Opens the **device list**. |
 | Gear | Opens **Settings**. |
 | Light button on the photo | Tap toggles the light. It turns yellow when the light is on. |
@@ -144,7 +146,8 @@ The full step-by-step guide is in **[docs/SETUP.md](docs/SETUP.md)**.
 | Swipe left / right | Moves to the next or previous page. Dots at the bottom show the current page. |
 | Long press on the photo (~1 s) | **Edit mode**: drag the markers, then **Done**. **On phone** opens the QR code for the web app. |
 
-When the screen turns off, the panel always goes back to the first page.
+When the panel is not in use and shows the clock (or turns the screen off), it always goes back to the
+first page.
 
 ### Device list
 
@@ -189,7 +192,8 @@ not turn off while the warning is unacknowledged.
 ### Scenes
 
 A scene is one button that sets several devices. Scenes are created in the web app (**Scenes** tab)
-and run from the panel: from the **Scenes** section of the list, or from a **▶** button on the photo.
+and run from the panel: from the **▶** button at the top right (all scenes), from the **Scenes** section
+of the device list, or from a scene button on the photo.
 
 - Only commands that change something are sent.
 - If the scene disarms an armed alarm, the panel asks for the PIN first.
@@ -235,14 +239,18 @@ recorder see [docs/SETUP.md](docs/SETUP.md#sharper-picture-from-a-recorder).
 
 There is no sound, recording or playback.
 
-### Screen timeouts
+### Clock and screen timeouts
 
-The screen dims after 15 s and turns off after 20 s. You can change both in the web app
-(**Screen** tab; 0 = never off). While **Settings** is open, the screen stays on for about
-2 minutes, so you have time to type keys or scan a QR code.
+The screen dims after 15 s without a touch. After 20 s the panel shows a **full-screen clock** with the
+date. In the web app (**Screen** tab) you can change both times (0 = never) or choose to turn the
+screen off instead. While **Settings** is open, the panel waits about 2 minutes, so you have time to
+type keys or scan a QR code.
 
-- The first touch only wakes the screen; it never presses a button.
-- During an alarm, the exit delay or a smoke warning, the screen stays on.
+- The first touch only wakes the panel; it never presses a button.
+- The clock is dimmer from 10 pm to 7 am. It moves by a few pixels every minute, so it doesn't leave a
+  mark on the screen.
+- Until the panel gets the time from the internet, the screen is off instead of showing the clock.
+- During an alarm, the exit delay or a smoke warning, the panel stays awake.
 
 ### Language
 
@@ -268,7 +276,7 @@ QR code with a phone on the **same Wi-Fi**. The QR code already contains the PIN
 | **Scenes** | Create, rename and delete scenes, pick a state for each device, and run a scene (**▶ Run**) to test it. Scenes are stored on the panel in `/scenes.json`. |
 | **Cameras** | Dahua cameras: name, IP address, channel, HTTP port, user name and password. **▶ Show** opens the camera on the panel and tells you whether it works. |
 | **Devices** | All devices by group, each with an on/off toggle and a source icon (see below). |
-| **Screen** | Seconds until the screen dims or turns off. |
+| **Screen** | Seconds until the screen dims, and what the panel shows when it is not in use: a full-screen clock or nothing (screen off). |
 | **Accounts** | Interface language (see [Language](#language)); Tuya data center, Access ID/Secret; eWeLink App ID/Secret and **Link account**; Wi-Fi. |
 
 **Layout** in detail:

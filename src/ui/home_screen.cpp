@@ -14,6 +14,7 @@
 #include "ui/background.h"
 #include "ui/camera_view.h"
 #include "ui/cover_popup.h"
+#include "ui/scenes_popup.h"
 #include "ui/settings_screen.h"
 #include "ui/thermo_popup.h"
 #include "ui/theme.h"
@@ -644,20 +645,10 @@ static void updateClock() {
   if (now < 1700000000) return;
   struct tm t;
   localtime_r(&now, &t);
-  static const char* const DAYS_SR[] = {"Nedelja", "Ponedeljak", "Utorak", "Sreda", "Četvrtak", "Petak", "Subota"};
-  static const char* const MONTHS_SR[] = {"januar", "februar", "mart",     "april",   "maj",      "jun",
-                                          "jul",    "avgust",  "septembar", "oktobar", "novembar", "decembar"};
-  static const char* const DAYS_EN[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
-  static const char* const MONTHS_EN[] = {"January", "February", "March",     "April",   "May",      "June",
-                                          "July",    "August",   "September", "October", "November", "December"};
-  char buf[48];
+  char buf[8];
   snprintf(buf, sizeof(buf), "%02d:%02d", t.tm_hour, t.tm_min);
   setText(s_clock, buf);
-  if (i18n::en())  // "Sunday, November 23"
-    snprintf(buf, sizeof(buf), "%s, %s %d", DAYS_EN[t.tm_wday], MONTHS_EN[t.tm_mon], t.tm_mday);
-  else  // "Nedelja, 23. novembar"
-    snprintf(buf, sizeof(buf), "%s, %d. %s", DAYS_SR[t.tm_wday], t.tm_mday, MONTHS_SR[t.tm_mon]);
-  setText(s_date, buf);
+  setText(s_date, i18n::longDate(t).c_str());
 }
 
 static void updateStatus(const SystemStatus& sys) {
@@ -965,7 +956,7 @@ lv_obj_t* build() {
   s_date = label(s_scr, F_BODY, SOFT);
   lv_obj_set_pos(s_date, 28, 70);
 
-  // Desno: [wifi] [katanac] [lista] [podešavanja]
+  // Desno: [wifi] [katanac] [scene] [lista] [podešavanja]
   lv_obj_t* right = box(s_scr);
   lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
   lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);
@@ -1006,6 +997,7 @@ lv_obj_t* build() {
   lv_obj_set_style_bg_color(s_body, SOFT, 0);
   s_lockText = label(s_lock, F_BODY, SOFT, "");
 
+  roundButton(right, LV_SYMBOL_PLAY, [](lv_event_t*) { scenes_ui::open(); });
   roundButton(right, LV_SYMBOL_LIST, [](lv_event_t*) { ui::openList(); });
   roundButton(right, LV_SYMBOL_SETTINGS, [](lv_event_t*) { settings_ui::open(settings_ui::TAB_WIFI); });
 

@@ -21,6 +21,7 @@
 #include "ui/alarm_screen.h"
 #include "ui/background.h"
 #include "ui/camera_view.h"
+#include "ui/clock_screen.h"
 #include "ui/smoke_alert.h"
 #include "ui/settings_screen.h"
 #include "ui/ui.h"
@@ -30,8 +31,8 @@
 // LVGL + TinyTTF rasterizacija traže više steka od podrazumevanih 8 KB
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
-// ---------------------------------------------------------------- ekran: budno / zatamnjeno / ugašeno
-enum class ScreenState { Awake, Dim, Off };
+// ---------------------------------------------------------------- ekran: budno / zatamnjeno / mirovanje
+enum class ScreenState { Awake, Dim, Idle };  // Idle = sat preko celog ekrana ili ugašen ekran
 static ScreenState s_screen = ScreenState::Awake;
 static uint32_t s_lastTouch = 0;
 
@@ -56,7 +57,7 @@ static void touchRead(lv_indev_t*, lv_indev_data_t* data) {
       s_screen = ScreenState::Awake;
       display::setBacklight(BACKLIGHT_FULL);
       s_swallow = true;
-      Serial.println("[ekran] probuđen dodirom");
+      Serial.printf("[ekran] probuđen dodirom (%d, %d)\n", x, y);
     }
   } else {
     s_swallow = false;
@@ -66,6 +67,29 @@ static void touchRead(lv_indev_t*, lv_indev_data_t* data) {
   data->state = (pressed && !s_swallow) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
+// Mirovanje: sat ili ugašen ekran. Proverava se stalno: izbor se menja sa telefona, svetlo se noću smanjuje,
+// a dok se ne sazna tačno vreme ekran je ugašen.
+static int s_idleLevel = -1;
+static void updateIdle() {
+  const bool clock = settings::screen().clock && clock_ui::ready();
+  const int level = !clock ? 0 : clock_ui::night() ? BACKLIGHT_CLOCK_NIGHT : BACKLIGHT_CLOCK;
+  if (level == s_idleLevel) return;
+  s_idleLevel = level;
+  if (clock) clock_ui::show();
+  else clock_ui::hide();
+  display::setBacklight(level);
+  Serial.printf("[ekran] %s, svetlo %d\n", clock ? "sat" : "ugašen", level);
+}
+
+static void enterIdle() {
+  s_screen = ScreenState::Idle;
+  s_idleLevel = -1;
+  ui::goHome();  // posle buđenja uvek početni ekran
+  updateIdle();
+}
+
+void consoleIdle() { enterIdle(); }  // komanda "clk": ne čekaj da istekne vreme
+
 static void updateScreenPower() {
   // Alarm, izlazno kašnjenje, dim ili otvorena kamera (sama se zatvara posle 2 min): ekran pun sjaj, bez gašenja (dodir tada odmah radi)
   if (alarm_ui::wantsAwake() || smoke_alert::wantsAwake() || camera_ui::wantsAwake()) {
@@ -74,8 +98,11 @@ static void updateScreenPower() {
       s_screen = ScreenState::Awake;
       display::setBacklight(BACKLIGHT_FULL);
     }
+    clock_ui::hide();
     return;
   }
+  if (s_screen == ScreenState::Awake) clock_ui::hide();  // probuđen dodirom
+  if (s_screen == ScreenState::Idle) return updateIdle();
   const uint32_t idle = millis() - s_lastTouch;
   const bool settingsOpen = settings_ui::isOpen();
   const settings::ScreenCfg sc = settings::screen();  // menja se sa telefona
@@ -86,10 +113,7 @@ static void updateScreenPower() {
     display::setBacklight(BACKLIGHT_DIM);
     Serial.println("[ekran] zatamnjen");
   } else if (s_screen == ScreenState::Dim && offAfter > 0 && idle > offAfter) {
-    s_screen = ScreenState::Off;
-    display::setBacklight(0);
-    ui::goHome();  // posle buđenja uvek početni ekran
-    Serial.println("[ekran] ugašen");
+    enterIdle();
   }
 }
 

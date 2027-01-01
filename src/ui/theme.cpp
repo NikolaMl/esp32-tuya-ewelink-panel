@@ -14,6 +14,8 @@ lv_font_t* F_BODY = nullptr;
 lv_font_t* F_NAME = nullptr;
 lv_font_t* F_TITLE = nullptr;
 lv_font_t* F_HUGE = nullptr;
+lv_font_t* F_DATE = nullptr;
+lv_font_t* F_CLOCK = nullptr;
 
 static lv_font_t* makeFont(int size, const lv_font_t* fallback) {
   // Bez kerninga: TinyTTF (LVGL 9.2) računa kerning za svaki par znakova van keša,
@@ -46,6 +48,8 @@ void init(lv_display_t* disp) {
   F_NAME = makeFont(22, &lv_font_montserrat_24);
   F_TITLE = makeFont(30, &lv_font_montserrat_28);
   F_HUGE = makeFont(52, &lv_font_montserrat_40);
+  F_DATE = makeFont(40, &lv_font_montserrat_40);
+  F_CLOCK = makeFont(260, &lv_font_montserrat_40);
 
   lv_theme_t* th = lv_theme_default_init(disp, C_ON, C_OK, true, &lv_font_montserrat_20);
   lv_display_set_theme(disp, th);

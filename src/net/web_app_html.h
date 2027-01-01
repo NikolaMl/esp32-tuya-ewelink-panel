@@ -151,9 +151,9 @@ fotografija dugmetom „📷 Fotografija“; na panelu se delovi menjaju prevla�
 
 <section id="scenes"><div class="card"><h2 data-en="Scenes">Scene</h2>
 <p class="hint" data-en="A scene sets several devices with one tap (e.g. “Leaving”: lights off, blinds down, alarm on).
-On the panel it is in the device list (Scenes section), and you can also put its button on the photo: Layout tab → Scenes. Only
+On the panel, the ▶ button at the top right opens all scenes. You can also put a scene on the photo: Layout tab → Scenes. Only
 commands that change something are sent. To disarm an armed alarm, the panel asks for the PIN.">Scena jednim dodirom podesi više uređaja (npr. „Odlazim“: ugasi svetla, spusti roletne, uključi alarm).
-Na panelu je u listi uređaja (sekcija Scene), a dugme možeš staviti i na sliku: tab Raspored → Scene. Šalju se samo
+Na panelu sve scene otvara dugme ▶ gore desno, a pojedinačnu scenu možeš staviti i na sliku: tab Raspored → Scene. Šalju se samo
 komande koje nešto menjaju; za isključivanje uključenog alarma panel traži PIN.</p>
 <div id="scList"></div>
 <div class="row"><button class="btn" id="scAdd" data-en="+ New scene">+ Nova scena</button><button class="btn primary" id="scSave" disabled data-en="Save scenes">Sačuvaj scene</button></div></div></section>
@@ -181,9 +181,10 @@ ne prikazuje njegova upozorenja (ni za dim ni za alarm) i ne traži podatke o nj
 
 <section id="screen"><div class="card"><h2 data-en="Screen">Ekran</h2>
 <label data-en="Dim after (seconds without touch)">Zatamni posle (sekundi bez dodira)</label><input type="number" id="dimSec" min="5" max="3600">
-<label data-en="Turn off after (seconds; 0 = never)">Ugasi posle (sekundi; 0 = nikad)</label><input type="number" id="offSec" min="0" max="36000">
+<label data-en="When the panel is not in use">Kad se panel ne koristi</label><select id="idleMode"><option value="1" data-en="Show a full-screen clock">Prikaži sat preko celog ekrana</option><option value="0" data-en="Turn the screen off">Ugasi ekran</option></select>
+<label data-en="After (seconds without touch; 0 = never)">Posle (sekundi bez dodira; 0 = nikad)</label><input type="number" id="offSec" min="0" max="36000">
 <div class="row"><button class="btn primary" id="saveS" data-en="Save">Sačuvaj</button></div>
-<p class="hint" data-en="Touching a dark screen only wakes it up. The screen stays on during an alarm.">Dodir na ugašen ekran ga samo pali. Za vreme alarma ekran se ne gasi.</p></div></section>
+<p class="hint" data-en="The first touch only wakes the panel up. The clock is dimmed from 10 pm to 7 am. During an alarm the panel stays awake.">Prvi dodir samo budi panel. Sat je od 22 do 7 h prigušen. Za vreme alarma panel ostaje budan.</p></div></section>
 <section id="acc">
 <div class="card"><h2>🌐 <span data-en="Language">Jezik</span></h2>
 <div class="seg" id="langSeg"><button data-l="en">English</button><button data-l="sr">Srpski</button></div>
@@ -451,8 +452,8 @@ function renderDevices(){
   S.items.find(x=>x.k==i.dataset.k).h=!i.checked;toast(i.checked?t('Uključen','Enabled'):t('Isključen: panel ga potpuno ignoriše','Disabled: the panel ignores it completely'));renderPalette();renderMarkers();renderSel();drawScenes()}catch(e){i.checked=!i.checked;toast(e.message,1)}})}
 
 // ---------- ekran
-function renderScreen(){$('#dimSec').value=S.screen.dimSec;$('#offSec').value=S.screen.offSec}
-$('#saveS').onclick=async()=>{const b={dimSec:+$('#dimSec').value,offSec:+$('#offSec').value};
+function renderScreen(){$('#dimSec').value=S.screen.dimSec;$('#offSec').value=S.screen.offSec;$('#idleMode').value=S.screen.clock?1:0}
+$('#saveS').onclick=async()=>{const b={dimSec:+$('#dimSec').value,offSec:+$('#offSec').value,clock:$('#idleMode').value=='1'};
  try{await post('/api/screen',b);S.screen=b;renderLayout();toast(t('Sačuvano','Saved'))}catch(e){toast(e.message,1)}};
 
 // ---------- fotografija prikazanog dela: iseci preko same slike (oznake ostaju vidljive), pa pošalji
