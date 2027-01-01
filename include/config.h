@@ -12,6 +12,7 @@
 // 14 MHz (~34 Hz osvežavanje): manje opterećuje PSRAM nego fabričkih 16 MHz, pa slika ne "puca"
 // kad Wi-Fi i iscrtavanje rade istovremeno. Može da se proba uživo debug komandom "pclk N" (MHz).
 #define LCD_PCLK_HZ          (14 * 1000 * 1000)
+#define LCD_BOUNCE_LINES     10   // redova po baferu u internom RAM-u (dva bafera po 16 KB)
 #define LCD_HSYNC_PULSE      4
 #define LCD_HSYNC_BACK       8
 #define LCD_HSYNC_FRONT      8

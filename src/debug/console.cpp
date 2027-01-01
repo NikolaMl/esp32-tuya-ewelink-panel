@@ -559,6 +559,13 @@ static void handle(const String& cmd) {
     const float mhz = cmd.substring(5).toFloat();
     const bool ok = mhz >= 6 && mhz <= 20 && display::setPclk((uint32_t)(mhz * 1e6f));
     Serial.printf(ok ? "@OK pclk %.1f MHz\n" : "@ERR pclk %.1f\n", mhz);
+  } else if (cmd.startsWith("lcd ")) {  // "lcd 900": zaustavi prekide 900 us, da se vidi oporavak slike
+    display::blockInterrupts(constrain(cmd.substring(4).toInt(), 0, 5000));
+    Serial.println("@OK lcd kasnjenje");
+  } else if (cmd == "lcd") {  // punjenje ekrana od prošlog "lcd": sve osim kadrova treba da je 0
+    const display::RefillStats r = display::takeRefillStats();
+    Serial.printf("@OK lcd kadrova %u, propušteno %u, sporo %u, prekid kasnio najviše %u us\n", (unsigned)r.frames,
+                  (unsigned)r.missed, (unsigned)r.slow, (unsigned)r.maxLate);
   } else if (cmd == "rf") {
     display::setRefreshLog(!display::refreshLog());
     Serial.printf("@OK rf %s\n", display::refreshLog() ? "ukljucen" : "iskljucen");

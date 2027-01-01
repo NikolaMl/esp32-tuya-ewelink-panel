@@ -108,17 +108,35 @@ learned about the display, the serial debug console and the helper tools.
 | | |
 |---|---|
 | Panel | 800×480 RGB565 over a 16-bit parallel RGB bus (`esp_lcd_panel_rgb`) |
-| Framebuffers | **two** full framebuffers in PSRAM (`num_fbs = 2`) |
-| LVGL | 9.2.2 in `LV_DISPLAY_RENDER_MODE_DIRECT`. LVGL draws straight into the back buffer; when a frame is done the panel switches buffers on VSYNC, so there is no tearing. |
-| Bounce buffer | `LCD_H_RES * 10` pixels in internal RAM. LCD DMA reads from it, and an ISR refills it from PSRAM. |
+| Framebuffers | **two** full framebuffers in PSRAM, allocated by `display.cpp` (the driver runs with `no_fb`) |
+| LVGL | 9.2.2 in `LV_DISPLAY_RENDER_MODE_DIRECT`. LVGL draws straight into the back buffer; when a frame is done it is written back from the cache to PSRAM, and the panel switches to it at the start of the next frame, so there is no tearing. |
+| Bounce buffer | `LCD_H_RES * 10` pixels in internal RAM. LCD DMA reads from it, and a second DMA channel (GDMA, memory to memory) refills it from PSRAM. |
 | Pixel clock | **14 MHz** (~34 Hz) instead of the stock 16 MHz, to reduce PSRAM pressure (`LCD_PCLK_HZ`; try live with `pclk N`) |
 | Photos | each page photo is a 768 KB RGB565 buffer in PSRAM, drawn as an LVGL image |
 
-The bounce buffer gives the ISR only about **0.3 ms of slack** at 14 MHz. When it can't refill the
-buffer in time, you see **dashes, horizontal shifts or flicker**. Two causes were found and fixed;
-keep them in mind when changing UI code.
+There are two bounce buffers: while one is sent (0.59 ms at 14 MHz), the other is refilled. If a refill
+starts more than one period late, you see **dashes, horizontal shifts or flicker**. Three causes were found
+and fixed; keep them in mind when changing UI or display code. The **`lcd`** console command shows
+whether any refill was late.
 
-### 1. Large redraws over the photo
+### 1. Late refills and the driver's buffer mix-up
+
+Short horizontal dashes stayed in the same place for seconds on every screen, even on the static clock.
+
+- **Driver bug** (ESP-IDF 5.5.5, [esp-idf #19070](https://github.com/espressif/esp-idf/issues/19070)): after
+  one missed DMA interrupt the driver refills the wrong bounce buffer, the one being sent, in every
+  frame until another interrupt is missed. `onBounce()` in `display.cpp` ignores the buffer the driver
+  passes and picks it from the chunk number. It also detects a missed interrupt from the CPU cycle
+  counter and skips the lost chunk, so the picture recovers in the next frame.
+- **Slow refills**: the driver copies with the CPU through the data cache. With cameras and TLS
+  running, one copy took up to 0.8 ms instead of 0.04 ms. Now GDMA copies it (0.2 ms, at most 0.45 ms under
+  load) and the interrupt only starts the transfer. Decoding camera pictures also got faster, because the
+  cache is no longer filled with framebuffer data.
+
+GDMA reads PSRAM directly, so a finished frame has to be written back from the cache first
+(`esp_cache_msync` in `flushCb`).
+
+### 2. Large redraws over the photo
 
 Redrawing a big area over a PSRAM photo takes about 250 ms of heavy PSRAM traffic. Doing that
 repeatedly (for example on every 10 s refresh) shows up as flicker. Common LVGL traps:
@@ -133,7 +151,7 @@ first) and per-section signatures in `ui.cpp`. Use the **`rf`** console command 
 with its pixel count, area count and duration. A full-screen redraw every 10 s means something is
 invalidating too much.
 
-### 2. Flash access with the cache disabled
+### 3. Flash access with the cache disabled
 
 While the SPI flash is read or written, the CPU cache is disabled. Code and data that are not in
 internal RAM then stall, including the bounce-buffer refill. The Arduino-ESP32 build here does not use
@@ -259,6 +277,8 @@ All demo commands switch on demo mode, which stops cloud polling until the next 
 |---|---|
 | `rf` | Toggle the redraw log: `[refr] N ms: pixels (%), areas` |
 | `pclk N` | Set the pixel clock live, in MHz (6–20) |
+| `lcd` | Screen refill since the last `lcd`: frames, missed interrupts, slow copies, longest delay. Missed and slow should be 0; the delay limit is about 585 µs at 14 MHz. |
+| `lcd N` | Block interrupts for N µs (up to 5000), to check that the picture recovers |
 | `w` | Print the web app URL including the current PIN (`@WEB http://…/?pin=…`) |
 | `tp` | Run the Tuya parser on built-in sample responses (`wk`, `wkf`, `kt`, `wkcz`, `mcs`, `pir`, `hps`, `dj`), offline |
 | `dl` | Print the last 7 days of smoke-detector DP history from the Tuya cloud |
